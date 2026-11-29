@@ -19,9 +19,10 @@
     <ListView
         android:id="@+id/lv_formats"
         android:layout_width="match_parent"
-        android:layout_height="240dp"
+        android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_8"
         android:divider="@color/divider"
         android:dividerHeight="1dp"
+        android:listSelector="@color/transparent"
         android:scrollbars="none" />
 </LinearLayout>

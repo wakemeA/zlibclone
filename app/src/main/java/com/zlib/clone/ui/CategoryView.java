@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Bundle;
 import android.util.AttributeSet;
 import android.util.LruCache;
 import android.view.LayoutInflater;
@@ -59,9 +60,16 @@ public class CategoryView extends FrameLayout {
     private static final int LEVEL_CHILDREN = 1;
     private static final int LEVEL_BOOKS = 2;
 
+    private static final String STATE_LEVEL = "category_level";
+    private static final String STATE_PARENT_ID = "category_parent_id";
+    private static final String STATE_CATEGORY_ID = "category_category_id";
+    private static final String STATE_LANGUAGE = "category_language";
+
     private static final int WIDE_SCREEN_DP = 600;
+    private static final int XLARGE_SCREEN_DP = 840;
     private static final int COLUMNS_PHONE = 2;
     private static final int COLUMNS_WIDE = 3;
+    private static final int COLUMNS_XLARGE = 4;
     private static final int PAGINATION_THRESHOLD = 4;
 
     /** 语言筛选：值是网页 GET 参数 languages[] 的真实取值（已实测），空串表示不限语言。 */
@@ -81,6 +89,7 @@ public class CategoryView extends FrameLayout {
     private View breadcrumbBar;
     private TextView backRootButton;
     private TextView backParentButton;
+    private View refreshButton;
     private TextView titleView;
     private TextView subtitleView;
     private LinearLayout languageRow;
@@ -134,6 +143,13 @@ public class CategoryView extends FrameLayout {
     private AlertDialog mappingDialog;
     private int mappingToken = 0;
 
+    /** 配置变更待恢复导航目标（待 roots 加载完成后自动重新打开）。 */
+    private boolean hasPendingRestore = false;
+    private int pendingRestoreLevel = LEVEL_ROOT;
+    private int pendingRestoreParentId = 0;
+    private int pendingRestoreCategoryId = 0;
+    private String pendingRestoreLanguage = "";
+
     public CategoryView(Context context) {
         super(context);
         init(context);
@@ -160,6 +176,7 @@ public class CategoryView extends FrameLayout {
         breadcrumbBar = findViewById(R.id.ll_cat_breadcrumb);
         backRootButton = (TextView) findViewById(R.id.btn_cat_back_root);
         backParentButton = (TextView) findViewById(R.id.btn_cat_back_parent);
+        refreshButton = findViewById(R.id.btn_cat_refresh);
         titleView = (TextView) findViewById(R.id.tv_cat_title);
         subtitleView = (TextView) findViewById(R.id.tv_cat_subtitle);
         languageRow = (LinearLayout) findViewById(R.id.ll_cat_languages);
@@ -191,8 +208,10 @@ public class CategoryView extends FrameLayout {
         }
 
         bookAdapter = new BookAdapter(context);
+        int columns = resolveColumns(context);
+        configureSkeletonColumns(columns);
         if (bookGrid != null) {
-            bookGrid.setNumColumns(resolveColumns(context));
+            bookGrid.setNumColumns(columns);
             bookGrid.setAdapter(bookAdapter);
             bookGrid.setOnItemClickListener(new AdapterView.OnItemClickListener() {
                 @Override
@@ -203,7 +222,11 @@ public class CategoryView extends FrameLayout {
             bookGrid.setOnScrollListener(new AbsListView.OnScrollListener() {
                 @Override
                 public void onScrollStateChanged(AbsListView view, int scrollState) {
-                    // 不需要处理滚动状态。
+                    boolean fling = (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_FLING);
+                    ImageLoader.get().setPaused(fling);
+                    if (!fling && bookAdapter != null) {
+                        bookAdapter.notifyDataSetChanged();
+                    }
                 }
 
                 @Override
@@ -241,6 +264,14 @@ public class CategoryView extends FrameLayout {
                 }
             });
         }
+        if (refreshButton != null) {
+            refreshButton.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    refreshCurrent();
+                }
+            });
+        }
         if (emptyAction != null) {
             emptyAction.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -273,10 +304,53 @@ public class CategoryView extends FrameLayout {
             return COLUMNS_PHONE;
         }
         Configuration configuration = context.getResources().getConfiguration();
-        if (configuration != null && configuration.screenWidthDp >= WIDE_SCREEN_DP) {
-            return COLUMNS_WIDE;
+        if (configuration != null) {
+            if (configuration.screenWidthDp >= XLARGE_SCREEN_DP) {
+                return COLUMNS_XLARGE;
+            }
+            if (configuration.screenWidthDp >= WIDE_SCREEN_DP) {
+                return COLUMNS_WIDE;
+            }
         }
         return COLUMNS_PHONE;
+    }
+
+    private void configureSkeletonColumns(int columns) {
+        Ui.display(findViewById(R.id.v_cat_sk_r1_c3), columns >= 3);
+        Ui.display(findViewById(R.id.v_cat_sk_r2_c3), columns >= 3);
+        Ui.display(findViewById(R.id.v_cat_sk_r1_c4), columns >= 4);
+        Ui.display(findViewById(R.id.v_cat_sk_r2_c4), columns >= 4);
+    }
+
+    /** 手动刷新当前层级（L2 刷新书单，L0/L1 重新拉取分类目录树）。 */
+    public void refreshCurrent() {
+        if (loading) {
+            return;
+        }
+        if (level == LEVEL_BOOKS) {
+            loadBooks(1, true);
+        } else {
+            loadTree();
+        }
+    }
+
+    /** 再次点击「书库」底栏时平滑回顶。 */
+    public void scrollToTop() {
+        if (level == LEVEL_BOOKS) {
+            if (bookGrid != null && bookAdapter != null && bookAdapter.getCount() > 0) {
+                if (bookGrid.getFirstVisiblePosition() > 12) {
+                    bookGrid.setSelection(12);
+                }
+                bookGrid.smoothScrollToPosition(0);
+            }
+            return;
+        }
+        if (categoryList != null && rowAdapter != null && rowAdapter.getCount() > 0) {
+            if (categoryList.getFirstVisiblePosition() > 12) {
+                categoryList.setSelection(12);
+            }
+            categoryList.smoothScrollToPosition(0);
+        }
     }
 
     // =====================================================================
@@ -317,6 +391,181 @@ public class CategoryView extends FrameLayout {
         return false;
     }
 
+    /** 服务器地址变更时作废在途请求、清空旧站点分类树与映射缓存；若当前可见则立即重载。 */
+    public void onServerChanged() {
+        invalidatePendingRequests();
+        cancelMapping(mappingToken);
+        clearPendingRestore();
+        roots.clear();
+        rows.clear();
+        if (rowAdapter != null) {
+            rowAdapter.notifyDataSetChanged();
+        }
+        if (bookAdapter != null) {
+            bookAdapter.clear();
+        }
+        baseUrl = "";
+        MAPPING_CACHE.evictAll();
+        level = LEVEL_ROOT;
+        parent = null;
+        category = null;
+        language = "";
+        page = 0;
+        totalPages = 1;
+        hasMore = true;
+        pageUrlPattern = "";
+        l0ScrollIndex = 0;
+        l0ScrollTop = 0;
+        l1ScrollIndex = 0;
+        l1ScrollTop = 0;
+        started = false;
+        updateLanguageChips();
+        updateHeader();
+        if (isShown()) {
+            started = true;
+            loadTree();
+        }
+    }
+
+    /** 保存配置变更前的分类层级、分类 ID 路径与语言筛选状态。 */
+    public void saveState(Bundle outState) {
+        if (outState == null) {
+            return;
+        }
+        if (hasPendingRestore) {
+            outState.putInt(STATE_LEVEL, pendingRestoreLevel);
+            outState.putInt(STATE_PARENT_ID, pendingRestoreParentId);
+            outState.putInt(STATE_CATEGORY_ID, pendingRestoreCategoryId);
+            outState.putString(STATE_LANGUAGE,
+                    pendingRestoreLanguage == null ? "" : pendingRestoreLanguage);
+            return;
+        }
+        outState.putInt(STATE_LEVEL, level);
+        outState.putInt(STATE_PARENT_ID, parent == null ? 0 : parent.sourceCategoryId);
+        outState.putInt(STATE_CATEGORY_ID, category == null ? 0 : category.sourceCategoryId);
+        outState.putString(STATE_LANGUAGE, language == null ? "" : language);
+    }
+
+    /** 恢复配置变更前的分类导航目标（待 roots 加载完成后自动恢复）。 */
+    public void restoreState(Bundle state) {
+        if (state == null) {
+            return;
+        }
+        int savedLevel = state.getInt(STATE_LEVEL, LEVEL_ROOT);
+        int savedParentId = state.getInt(STATE_PARENT_ID, 0);
+        int savedCategoryId = state.getInt(STATE_CATEGORY_ID, 0);
+        String savedLanguage = state.getString(STATE_LANGUAGE, "");
+        if (savedLanguage == null) {
+            savedLanguage = "";
+        }
+        if (savedLevel == LEVEL_CHILDREN && savedParentId > 0) {
+            hasPendingRestore = true;
+            pendingRestoreLevel = LEVEL_CHILDREN;
+            pendingRestoreParentId = savedParentId;
+            pendingRestoreCategoryId = 0;
+            pendingRestoreLanguage = "";
+        } else if (savedLevel == LEVEL_BOOKS && (savedCategoryId > 0 || savedParentId > 0)) {
+            hasPendingRestore = true;
+            pendingRestoreLevel = LEVEL_BOOKS;
+            pendingRestoreParentId = savedParentId;
+            pendingRestoreCategoryId = savedCategoryId;
+            pendingRestoreLanguage = savedLanguage;
+        } else {
+            clearPendingRestore();
+        }
+        if (hasPendingRestore && !roots.isEmpty()) {
+            applyPendingRestore();
+        }
+    }
+
+    private void clearPendingRestore() {
+        hasPendingRestore = false;
+        pendingRestoreLevel = LEVEL_ROOT;
+        pendingRestoreParentId = 0;
+        pendingRestoreCategoryId = 0;
+        pendingRestoreLanguage = "";
+    }
+
+    private boolean applyPendingRestore() {
+        if (!hasPendingRestore || roots.isEmpty()) {
+            return false;
+        }
+        int targetLevel = pendingRestoreLevel;
+        int targetParentId = pendingRestoreParentId;
+        int targetCategoryId = pendingRestoreCategoryId;
+        String targetLanguage = pendingRestoreLanguage == null ? "" : pendingRestoreLanguage;
+        clearPendingRestore();
+
+        Category foundParent = findRootById(targetParentId);
+        if (targetLevel == LEVEL_CHILDREN) {
+            if (foundParent != null) {
+                openChildren(foundParent, false);
+                return true;
+            }
+            return false;
+        }
+        if (targetLevel == LEVEL_BOOKS) {
+            Category foundCategory = null;
+            if (foundParent != null) {
+                if (targetCategoryId == 0 || targetCategoryId == foundParent.sourceCategoryId) {
+                    foundCategory = foundParent;
+                } else {
+                    foundCategory = findChildById(foundParent, targetCategoryId);
+                }
+            }
+            if (foundCategory == null && targetCategoryId > 0) {
+                Category rootMatch = findRootById(targetCategoryId);
+                if (rootMatch != null) {
+                    foundParent = rootMatch;
+                    foundCategory = rootMatch;
+                } else {
+                    for (Category root : roots) {
+                        Category child = findChildById(root, targetCategoryId);
+                        if (child != null) {
+                            foundParent = root;
+                            foundCategory = child;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (foundCategory != null) {
+                parent = foundParent;
+                openBooks(foundCategory, targetLanguage);
+                return true;
+            }
+            if (foundParent != null) {
+                openChildren(foundParent, false);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Category findRootById(int id) {
+        if (id <= 0) {
+            return null;
+        }
+        for (Category root : roots) {
+            if (root != null && root.sourceCategoryId == id) {
+                return root;
+            }
+        }
+        return null;
+    }
+
+    private static Category findChildById(Category parentCategory, int id) {
+        if (parentCategory == null || id <= 0 || parentCategory.children == null) {
+            return null;
+        }
+        for (Category child : parentCategory.children) {
+            if (child != null && child.sourceCategoryId == id) {
+                return child;
+            }
+        }
+        return null;
+    }
+
     // =====================================================================
     // 一级分类目录
     // =====================================================================
@@ -325,7 +574,7 @@ public class CategoryView extends FrameLayout {
         final int token = ++requestToken;
         loading = true;
         showSkeletonStateForLevel();
-        Task.run(new Task.Job<WebCategorySource.Tree>() {
+        Task.runSlow(new Task.Job<WebCategorySource.Tree>() {
             @Override
             public WebCategorySource.Tree run() throws Exception {
                 return WebCategorySource.fetchTree();
@@ -371,6 +620,10 @@ public class CategoryView extends FrameLayout {
     }
 
     private void renderRoot(boolean restoreScroll) {
+        if (!restoreScroll && applyPendingRestore()) {
+            return;
+        }
+        clearPendingRestore();
         invalidatePendingRequests();
         level = LEVEL_ROOT;
         parent = null;
@@ -462,15 +715,22 @@ public class CategoryView extends FrameLayout {
     // =====================================================================
 
     private void openBooks(Category target) {
+        openBooks(target, "");
+    }
+
+    private void openBooks(Category target, String initialLanguage) {
         level = LEVEL_BOOKS;
         category = target;
-        language = "";
+        language = initialLanguage == null ? "" : initialLanguage;
         page = 0;
         totalPages = 1;
         hasMore = true;
         pageUrlPattern = "";
         updateLanguageChips();
         updateHeader();
+        if (language.length() > 0) {
+            scrollSelectedLanguageToCenter(language);
+        }
         loadBooks(1, true);
     }
 
@@ -539,7 +799,7 @@ public class CategoryView extends FrameLayout {
             Ui.display(loadingMore, true);
         }
 
-        Task.run(new Task.Job<CategoryPage>() {
+        Task.runSlow(new Task.Job<CategoryPage>() {
             @Override
             public CategoryPage run() throws Exception {
                 return WebCategorySource.fetchBooks(baseUrl, requestCategory, requestLanguage,
@@ -688,7 +948,7 @@ public class CategoryView extends FrameLayout {
         }
         final int token = ++mappingToken;
         showMappingDialog(activity, token);
-        Task.run(new Task.Job<BookMapper.Result>() {
+        Task.runSlow(new Task.Job<BookMapper.Result>() {
             @Override
             public BookMapper.Result run() throws Exception {
                 return BookMapper.mapToNative(book);
@@ -726,11 +986,13 @@ public class CategoryView extends FrameLayout {
         });
     }
 
-    /** 显式映射加载弹窗（可取消）：替代原来静默 Toast + 忽略后续点击的交互。 */
+    /** 显式映射加载弹窗（带内联进度指示、可取消）：替代原来纯文字弹窗。 */
     private void showMappingDialog(Activity activity, final int token) {
         try {
+            View content = LayoutInflater.from(activity)
+                    .inflate(R.layout.dialog_mapping_progress, null);
             AlertDialog dialog = new AlertDialog.Builder(activity)
-                    .setMessage(R.string.category_mapping_dialog_message)
+                    .setView(content)
                     .setNegativeButton(R.string.action_cancel, new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface d, int which) {
@@ -775,6 +1037,8 @@ public class CategoryView extends FrameLayout {
 
     @Override
     protected void onDetachedFromWindow() {
+        Ui.setSkeletonPulse(skeleton, false);
+        Ui.setRefreshSpin(refreshButton, false);
         dismissMappingDialog();
         super.onDetachedFromWindow();
     }
@@ -1062,6 +1326,7 @@ public class CategoryView extends FrameLayout {
         Ui.display(categoryList, false);
         Ui.display(bookGrid, false);
         Ui.display(skeleton, true);
+        Ui.setSkeletonPulse(skeleton, true);
         boolean gridSkeleton = level == LEVEL_BOOKS;
         Ui.display(skeletonList, !gridSkeleton);
         Ui.display(skeletonGrid, gridSkeleton);
@@ -1268,33 +1533,44 @@ public class CategoryView extends FrameLayout {
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
             View view = convertView;
+            ViewHolder holder;
             if (view == null) {
                 view = inflater.inflate(R.layout.row_category, parent, false);
+                holder = new ViewHolder();
+                holder.title = (TextView) view.findViewById(R.id.tv_row_category_title);
+                holder.subtitle = (TextView) view.findViewById(R.id.tv_row_category_subtitle);
+                holder.count = (TextView) view.findViewById(R.id.tv_row_category_count);
+                view.setTag(holder);
+            } else {
+                holder = (ViewHolder) view.getTag();
             }
             Row row = rows.get(position);
-            TextView title = (TextView) view.findViewById(R.id.tv_row_category_title);
-            TextView subtitle = (TextView) view.findViewById(R.id.tv_row_category_subtitle);
-            TextView count = (TextView) view.findViewById(R.id.tv_row_category_count);
-            if (title != null) {
-                title.setText(row.title == null ? "" : row.title);
+            if (holder.title != null) {
+                holder.title.setText(row.title == null ? "" : row.title);
             }
-            if (subtitle != null) {
+            if (holder.subtitle != null) {
                 if (row.subtitle == null || row.subtitle.length() == 0) {
-                    Ui.display(subtitle, false);
+                    Ui.display(holder.subtitle, false);
                 } else {
-                    Ui.display(subtitle, true);
-                    subtitle.setText(row.subtitle);
+                    Ui.display(holder.subtitle, true);
+                    holder.subtitle.setText(row.subtitle);
                 }
             }
-            if (count != null) {
+            if (holder.count != null) {
                 if (row.count == null || row.count.length() == 0) {
-                    Ui.display(count, false);
+                    Ui.display(holder.count, false);
                 } else {
-                    Ui.display(count, true);
-                    count.setText(row.count);
+                    Ui.display(holder.count, true);
+                    holder.count.setText(row.count);
                 }
             }
             return view;
+        }
+
+        private static final class ViewHolder {
+            TextView title;
+            TextView subtitle;
+            TextView count;
         }
     }
 }

@@ -4,6 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/paper"
+    android:fitsSystemWindows="true"
     android:gravity="center_horizontal"
     android:orientation="vertical"
     android:paddingStart="@dimen/screen_margin"
@@ -76,16 +77,33 @@
             android:layout_marginTop="@dimen/space_12"
             android:background="@drawable/bg_search"
             android:hint="@string/splash_server_hint"
+            android:imeOptions="actionDone"
             android:inputType="textUri"
             android:paddingStart="@dimen/space_12"
             android:paddingEnd="@dimen/space_12"
             android:singleLine="true"
+            android:textColor="@color/ink"
+            android:textColorHint="@color/ink_secondary"
             android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/btn_splash_fill_mirror"
+            style="@style/TextAppearance.ZL.Caption"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_4"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/touch_min"
+            android:paddingStart="@dimen/space_4"
+            android:paddingEnd="@dimen/space_8"
+            android:text="@string/splash_use_default_mirror"
+            android:textColor="@color/primary" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_12"
+            android:layout_marginTop="@dimen/space_8"
             android:orientation="horizontal">
 
             <TextView

@@ -3,6 +3,8 @@ package com.zlib.clone.ui;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -11,15 +13,19 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.text.Layout;
+import android.util.TypedValue;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
-import android.widget.Button;
+import android.widget.BaseAdapter;
 import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import com.zlib.clone.data.Prefs;
 import com.zlib.clone.data.Task;
 import com.zlib.clone.model.Book;
 import com.zlib.clone.model.DownloadInfo;
@@ -44,6 +50,7 @@ public class BookDetailActivity extends Activity {
     public static final String EXTRA_COVER = "cover";
 
     private static final int REQUEST_STORAGE = 1001;
+    private static final int DESC_COLLAPSED_LINES = 6;
 
     private int bookId;
     private String bookHash;
@@ -53,9 +60,12 @@ public class BookDetailActivity extends Activity {
     private ImageView coverView;
     private TextView titleView;
     private TextView authorView;
+    private FlowLayout metaChipsView;
     private TextView metaView;
     private TextView descLabelView;
     private TextView descView;
+    private TextView descToggleView;
+    private boolean descExpanded;
     private TextView saveButton;
     private TextView downloadButton;
     private TextView readButton;
@@ -89,6 +99,11 @@ public class BookDetailActivity extends Activity {
     }
 
     @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(Ui.wrapThemeContext(newBase));
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ui.init(this);
@@ -97,9 +112,11 @@ public class BookDetailActivity extends Activity {
         coverView = (ImageView) findViewById(R.id.iv_detail_cover);
         titleView = (TextView) findViewById(R.id.tv_detail_title);
         authorView = (TextView) findViewById(R.id.tv_detail_author);
+        metaChipsView = (FlowLayout) findViewById(R.id.fl_detail_meta_chips);
         metaView = (TextView) findViewById(R.id.tv_detail_meta);
         descLabelView = (TextView) findViewById(R.id.tv_detail_desc_label);
         descView = (TextView) findViewById(R.id.tv_detail_desc);
+        descToggleView = (TextView) findViewById(R.id.tv_detail_desc_toggle);
         saveButton = (TextView) findViewById(R.id.btn_detail_save);
         downloadButton = (TextView) findViewById(R.id.btn_detail_download);
         readButton = (TextView) findViewById(R.id.btn_detail_read);
@@ -127,6 +144,15 @@ public class BookDetailActivity extends Activity {
 
         Ui.display(descLabelView, false);
         Ui.display(descView, false);
+        Ui.display(descToggleView, false);
+        if (descToggleView != null) {
+            descToggleView.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    toggleDescription();
+                }
+            });
+        }
         saveButton.setText(R.string.save_book);
 
         Intent intent = getIntent();
@@ -229,13 +255,17 @@ public class BookDetailActivity extends Activity {
     private void updateDetailActions() {
         boolean ready = book != null && !detailLoading;
         saveButton.setEnabled(ready);
-        downloadButton.setEnabled(ready && !downloadBusy);
+        saveButton.setTextColor(getResources().getColor(ready
+                ? R.color.primary : R.color.ink_secondary));
+        boolean downloadable = ready && !downloadBusy;
+        downloadButton.setEnabled(downloadable);
+        downloadButton.setTextColor(getResources().getColor(downloadable
+                ? R.color.on_primary : R.color.ink_secondary));
         boolean readable = ready && book.readOnlineAvailable
                 && book.readOnlineUrl != null && book.readOnlineUrl.trim().length() > 0;
         readButton.setEnabled(readable);
-        // 本批仅局部修复不可读的视觉提示；全局 disabled selector 留到 Batch 3。
-        readButton.setBackgroundResource(readable
-                ? R.drawable.bg_primary_button : R.drawable.bg_skeleton);
+        // 全局按钮禁用背景已由 bg_primary_button / bg_ghost_button 的 state_enabled="false" 提供。
+        readButton.setBackgroundResource(R.drawable.bg_primary_button);
         readButton.setTextColor(getResources().getColor(readable
                 ? R.color.on_primary : R.color.ink_secondary));
         Ui.display(readReason, ready && !readable);
@@ -247,7 +277,10 @@ public class BookDetailActivity extends Activity {
 
     private void setDownloadBusy(boolean busy) {
         downloadBusy = busy;
-        downloadButton.setEnabled(book != null && !detailLoading && !busy);
+        boolean downloadable = book != null && !detailLoading && !busy;
+        downloadButton.setEnabled(downloadable);
+        downloadButton.setTextColor(getResources().getColor(downloadable
+                ? R.color.on_primary : R.color.ink_secondary));
     }
 
     private void bind(Book value) {
@@ -255,21 +288,130 @@ public class BookDetailActivity extends Activity {
         titleView.setText(safe(value.title));
         authorView.setText(safe(value.author));
 
+        bindMetaChips(value);
+
+        if (value.description != null && value.description.trim().length() > 0) {
+            descExpanded = false;
+            descView.setMaxLines(DESC_COLLAPSED_LINES);
+            descView.setText(value.description.trim());
+            Ui.display(descLabelView, true);
+            Ui.display(descView, true);
+            Ui.display(descToggleView, false);
+            descView.post(new Runnable() {
+                @Override
+                public void run() {
+                    updateDescriptionToggleVisibility();
+                }
+            });
+        } else {
+            Ui.display(descLabelView, false);
+            Ui.display(descView, false);
+            Ui.display(descToggleView, false);
+        }
+        ImageLoader.get().load(value.cover, coverView);
+        updateSaveButton();
+        updateDetailActions();
+    }
+
+    private void bindMetaChips(Book value) {
+        if (metaChipsView != null) {
+            metaChipsView.removeAllViews();
+            int count = 0;
+            if (value.extension != null && value.extension.trim().length() > 0) {
+                addMetaChip(value.extension.trim().toUpperCase(Locale.US), true, null);
+                count++;
+            }
+            if (value.filesizeString != null && value.filesizeString.trim().length() > 0) {
+                addMetaChip(value.filesizeString.trim(), false, null);
+                count++;
+            }
+            if (value.year != null && value.year.trim().length() > 0 && !"0".equals(value.year.trim())) {
+                addMetaChip(value.year.trim(), false, null);
+                count++;
+            }
+            if (value.language != null && value.language.trim().length() > 0) {
+                addMetaChip(value.language.trim(), false, null);
+                count++;
+            }
+            if (value.isbn != null && value.isbn.trim().length() > 0) {
+                final String isbn = value.isbn.trim();
+                addMetaChip(getString(R.string.detail_isbn_prefix, isbn), false, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        copyTextToClipboard("ISBN", isbn);
+                        Ui.toast(BookDetailActivity.this, getString(R.string.detail_isbn_copied, isbn));
+                    }
+                });
+                count++;
+            }
+            Ui.display(metaChipsView, count > 0);
+            Ui.display(metaView, false);
+            return;
+        }
         StringBuilder meta = new StringBuilder();
         appendMeta(meta, "格式", value.extension);
         appendMeta(meta, "大小", value.filesizeString);
         appendMeta(meta, "年份", value.year);
         appendMeta(meta, "语言", value.language);
         metaView.setText(meta.toString());
+        Ui.display(metaView, meta.length() > 0);
+    }
 
-        if (value.description != null && value.description.trim().length() > 0) {
-            descView.setText(value.description);
-            Ui.display(descLabelView, true);
-            Ui.display(descView, true);
+    private void addMetaChip(String text, boolean highlight, View.OnClickListener clickListener) {
+        TextView chip = new TextView(this);
+        chip.setText(text);
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        chip.setTextColor(Ui.color(this, highlight ? R.color.primary : R.color.ink_secondary));
+        if (highlight) {
+            chip.setTypeface(null, android.graphics.Typeface.BOLD);
+            chip.setBackgroundResource(R.drawable.bg_pill);
+        } else {
+            chip.setBackgroundResource(R.drawable.bg_language_chip_normal);
         }
-        ImageLoader.get().load(value.cover, coverView);
-        updateSaveButton();
-        updateDetailActions();
+        int padH = Ui.dp(this, 10f);
+        int padV = Ui.dp(this, 5f);
+        chip.setPadding(padH, padV, padH, padV);
+        if (clickListener != null) {
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            chip.setOnClickListener(clickListener);
+        }
+        metaChipsView.addView(chip);
+    }
+
+    private void copyTextToClipboard(String label, String text) {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText(label, text));
+            }
+        } catch (Throwable ignored) {
+            // 剪贴板不可用时忽略。
+        }
+    }
+
+    private void updateDescriptionToggleVisibility() {
+        if (descView == null || descToggleView == null) {
+            return;
+        }
+        Layout layout = descView.getLayout();
+        if (layout == null) {
+            return;
+        }
+        int lines = layout.getLineCount();
+        boolean truncated = lines > DESC_COLLAPSED_LINES
+                || (lines > 0 && layout.getEllipsisCount(lines - 1) > 0);
+        Ui.display(descToggleView, truncated || descExpanded);
+        descToggleView.setText(descExpanded ? R.string.detail_desc_collapse : R.string.detail_desc_expand);
+    }
+
+    private void toggleDescription() {
+        if (descView == null || descToggleView == null) {
+            return;
+        }
+        descExpanded = !descExpanded;
+        descView.setMaxLines(descExpanded ? Integer.MAX_VALUE : DESC_COLLAPSED_LINES);
+        descToggleView.setText(descExpanded ? R.string.detail_desc_collapse : R.string.detail_desc_expand);
     }
 
     private static void appendMeta(StringBuilder sb, String label, String value) {
@@ -294,6 +436,7 @@ public class BookDetailActivity extends Activity {
         }
         final boolean wasSaved = book.isUserSavedBook;
         saveButton.setEnabled(false);
+        saveButton.setTextColor(getResources().getColor(R.color.ink_secondary));
         Task.run(new Task.Job<Boolean>() {
             @Override
             public Boolean run() throws Exception {
@@ -308,7 +451,10 @@ public class BookDetailActivity extends Activity {
                 if (isFinishing() || isDestroyed()) {
                     return;
                 }
-                saveButton.setEnabled(true);
+                boolean ready = book != null && !detailLoading;
+                saveButton.setEnabled(ready);
+                saveButton.setTextColor(getResources().getColor(ready
+                        ? R.color.primary : R.color.ink_secondary));
                 if (book != null) {
                     book.isUserSavedBook = !wasSaved;
                 }
@@ -321,7 +467,10 @@ public class BookDetailActivity extends Activity {
                 if (isFinishing() || isDestroyed()) {
                     return;
                 }
-                saveButton.setEnabled(true);
+                boolean ready = book != null && !detailLoading;
+                saveButton.setEnabled(ready);
+                saveButton.setTextColor(getResources().getColor(ready
+                        ? R.color.primary : R.color.ink_secondary));
                 if (Ui.handleAuthError(BookDetailActivity.this, e)) {
                     return;
                 }
@@ -416,16 +565,7 @@ public class BookDetailActivity extends Activity {
     private void showFormatDialog() {
         View content = getLayoutInflater().inflate(R.layout.dialog_formats, null);
         ListView listView = (ListView) content.findViewById(R.id.lv_formats);
-        final List<String> labels = new ArrayList<String>();
-        for (int i = 0; formats != null && i < formats.size(); i++) {
-            Format format = formats.get(i);
-            String label = format == null ? getString(R.string.download_format_unknown)
-                    : Ui.text(format.extension, getString(R.string.download_format_unknown)).toUpperCase(Locale.US);
-            if (format != null && format.filesizeString != null && format.filesizeString.length() > 0) {
-                label = label + "    " + format.filesizeString;
-            }
-            labels.add(label);
-        }
+        final List<Format> list = formats == null ? new ArrayList<Format>() : formats;
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setView(content)
                 .setNegativeButton(R.string.action_cancel, new DialogInterface.OnClickListener() {
@@ -443,13 +583,19 @@ public class BookDetailActivity extends Activity {
             }
         });
         if (listView != null) {
-            listView.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels));
+            if (list.size() > 5) {
+                ViewGroup.LayoutParams lp = listView.getLayoutParams();
+                if (lp != null) {
+                    lp.height = Ui.dp(this, 260f);
+                    listView.setLayoutParams(lp);
+                }
+            }
+            listView.setAdapter(new FormatOptionAdapter(this, list));
             listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
                 @Override
                 public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
                     dialog.dismiss();
-                    Format chosen = (formats != null && position >= 0 && position < formats.size())
-                            ? formats.get(position) : null;
+                    Format chosen = (position >= 0 && position < list.size()) ? list.get(position) : null;
                     if (chosen == null || chosen.id <= 0
                             || chosen.hash == null || chosen.hash.trim().length() == 0) {
                         confirmDefaultDownload();
@@ -460,6 +606,56 @@ public class BookDetailActivity extends Activity {
             });
         }
         dialog.show();
+    }
+
+    private static final class FormatOptionAdapter extends BaseAdapter {
+
+        private final LayoutInflater inflater;
+        private final Context context;
+        private final List<Format> items;
+
+        FormatOptionAdapter(Context context, List<Format> items) {
+            this.context = context;
+            this.inflater = LayoutInflater.from(context);
+            this.items = items;
+        }
+
+        @Override
+        public int getCount() {
+            return items == null ? 0 : items.size();
+        }
+
+        @Override
+        public Format getItem(int position) {
+            return (items != null && position >= 0 && position < items.size()) ? items.get(position) : null;
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            View view = convertView;
+            if (view == null) {
+                view = inflater.inflate(R.layout.row_format_option, parent, false);
+            }
+            Format format = getItem(position);
+            TextView ext = (TextView) view.findViewById(R.id.tv_format_ext);
+            TextView size = (TextView) view.findViewById(R.id.tv_format_size);
+            String extLabel = format == null
+                    ? context.getString(R.string.download_format_unknown)
+                    : Ui.text(format.extension, context.getString(R.string.download_format_unknown))
+                    .toUpperCase(Locale.US);
+            if (ext != null) {
+                ext.setText(extLabel);
+            }
+            if (size != null) {
+                size.setText(format == null || format.filesizeString == null ? "" : format.filesizeString);
+            }
+            return view;
+        }
     }
 
     private void startDownload(final Format chosen) {
@@ -556,7 +752,10 @@ public class BookDetailActivity extends Activity {
                     }
                 }
             }
-            manager.enqueue(request);
+            long downloadId = manager.enqueue(request);
+            if (book != null && book.id > 0 && downloadId > 0L) {
+                Prefs.saveDownloadId(book.id, downloadId);
+            }
             Ui.toast(this, "已开始下载：" + name);
         } catch (Throwable t) {
             Ui.toast(this, "下载失败：" + safe(t.getMessage()));
@@ -587,9 +786,13 @@ public class BookDetailActivity extends Activity {
         }
         ReaderView.saveLastUrl(this, target);
         ReaderView.saveLastTitle(this, book.title);
+        ReaderView.recordRecent(this, book.id, book.title, book.author, book.cover, target);
         Intent intent = new Intent(this, ReaderActivity.class);
         intent.putExtra(ReaderView.KEY_URL, target);
         intent.putExtra(ReaderView.KEY_TITLE, book.title);
+        intent.putExtra(ReaderView.KEY_AUTHOR, book.author);
+        intent.putExtra(ReaderView.KEY_COVER, book.cover);
+        intent.putExtra(ReaderView.KEY_BOOK_ID, book.id);
         startActivity(intent);
     }
 

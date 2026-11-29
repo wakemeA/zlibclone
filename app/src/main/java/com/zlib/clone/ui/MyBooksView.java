@@ -2,8 +2,14 @@ package com.zlib.clone.ui;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
 import android.util.AttributeSet;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -17,6 +23,7 @@ import android.widget.ListView;
 import android.widget.TextView;
 
 import com.zlib.clone.R;
+import com.zlib.clone.data.Prefs;
 import com.zlib.clone.data.Task;
 import com.zlib.clone.model.Book;
 import com.zlib.clone.model.Page;
@@ -24,6 +31,7 @@ import com.zlib.clone.net.Api;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 我的书籍：收藏 / 已下载 两个分段 + 卡片列表 + 更多菜单（取消收藏 / 删除下载记录）。
@@ -35,11 +43,13 @@ public class MyBooksView extends FrameLayout {
 
     private static final String MODE_SAVED = "saved";
     private static final String MODE_DOWNLOADED = "downloaded";
+    private static final String STATE_MODE = "mybooks_mode";
     /** 滚动到距离底部还剩几条时触发下一页。 */
     private static final int LOAD_MORE_THRESHOLD = 4;
 
     private TextView segmentSaved;
     private TextView segmentDownloaded;
+    private View refreshButton;
     private ListView listView;
     private View skeletonView;
     private View emptyView;
@@ -79,6 +89,7 @@ public class MyBooksView extends FrameLayout {
 
         segmentSaved = (TextView) findViewById(R.id.tv_seg_saved);
         segmentDownloaded = (TextView) findViewById(R.id.tv_seg_downloaded);
+        refreshButton = findViewById(R.id.btn_mybooks_refresh);
         listView = (ListView) findViewById(R.id.lv_mybooks);
         skeletonView = findViewById(R.id.ll_mybooks_skeleton);
         emptyView = findViewById(R.id.ll_mybooks_empty);
@@ -103,6 +114,16 @@ public class MyBooksView extends FrameLayout {
         });
         adapter.setMode(mode);
 
+        if (refreshButton != null) {
+            refreshButton.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (!loading) {
+                        loadPage(1, true);
+                    }
+                }
+            });
+        }
         if (listView != null) {
             listView.setAdapter(adapter);
             listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
@@ -113,7 +134,12 @@ public class MyBooksView extends FrameLayout {
                         return;
                     }
                     Activity activity = activity();
-                    if (activity != null && !activity.isFinishing()) {
+                    if (activity == null || activity.isFinishing()) {
+                        return;
+                    }
+                    if (MODE_DOWNLOADED.equals(mode)) {
+                        openDownloadedBookOrDetail(activity, book);
+                    } else {
                         BookDetailActivity.open(activity, book);
                     }
                 }
@@ -121,7 +147,11 @@ public class MyBooksView extends FrameLayout {
             listView.setOnScrollListener(new AbsListView.OnScrollListener() {
                 @Override
                 public void onScrollStateChanged(AbsListView view, int scrollState) {
-                    // 无需处理。
+                    boolean fling = (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_FLING);
+                    ImageLoader.get().setPaused(fling);
+                    if (!fling && adapter != null) {
+                        adapter.notifyDataSetChanged();
+                    }
                 }
 
                 @Override
@@ -189,9 +219,66 @@ public class MyBooksView extends FrameLayout {
         }
     }
 
+    /** 再次点击「我的书籍」底栏时平滑回顶。 */
+    public void scrollToTop() {
+        if (listView == null || adapter == null || adapter.isEmpty()) {
+            return;
+        }
+        if (listView.getFirstVisiblePosition() > 12) {
+            listView.setSelection(12);
+        }
+        listView.smoothScrollToPosition(0);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        Ui.setSkeletonPulse(skeletonView, false);
+        Ui.setRefreshSpin(refreshButton, false);
+        super.onDetachedFromWindow();
+    }
+
     /** 宿主在 onResume 时调用：标记书单需要刷新（详情页收藏/下载/删除后返回）。 */
     public void markDirty() {
         dirty = true;
+    }
+
+    /** 服务器地址变更时作废在途请求并标记需刷新；若当前可见则立即重载。 */
+    public void onServerChanged() {
+        dirty = true;
+        requestToken++;
+        loading = false;
+        loadFailed = false;
+        loadMoreFailed = false;
+        if (getVisibility() == View.VISIBLE) {
+            dirty = false;
+            loadedOnce = true;
+            loadPage(1, true);
+        }
+    }
+
+    /** 保存配置变更前的当前分段状态。 */
+    public void saveState(Bundle outState) {
+        if (outState == null) {
+            return;
+        }
+        outState.putString(STATE_MODE, mode == null ? MODE_SAVED : mode);
+    }
+
+    /** 恢复配置变更前的当前分段状态（由 MainActivity 在 selectTab 前调用）。 */
+    public void restoreState(Bundle state) {
+        if (state == null) {
+            return;
+        }
+        String restored = state.getString(STATE_MODE, MODE_SAVED);
+        if (!MODE_SAVED.equals(restored) && !MODE_DOWNLOADED.equals(restored)) {
+            restored = MODE_SAVED;
+        }
+        mode = restored;
+        if (adapter != null) {
+            adapter.setMode(mode);
+        }
+        updateSegments();
+        updateEmptyTexts();
     }
 
     private void switchMode(String newMode) {
@@ -336,6 +423,9 @@ public class MyBooksView extends FrameLayout {
             emptyDesc.setText(downloaded
                     ? R.string.mybooks_empty_downloaded_desc : R.string.mybooks_empty_saved_desc);
         }
+        boolean empty = adapter == null || adapter.isEmpty();
+        Ui.setSkeletonPulse(skeletonView, loading && empty && !loadFailed);
+        Ui.setRefreshSpin(refreshButton, loading && !empty);
     }
 
     private void showItemMenu(final Book book) {
@@ -344,20 +434,144 @@ public class MyBooksView extends FrameLayout {
             return;
         }
         final boolean downloadedMode = MODE_DOWNLOADED.equals(mode);
-        CharSequence[] items = new CharSequence[]{
-                activity.getString(downloadedMode
-                        ? R.string.item_delete_download : R.string.item_unsave)
-        };
+        if (!downloadedMode) {
+            // 收藏页仅单动作「取消收藏」，直接进入一次确认，消除双重弹窗冗余。
+            confirmRemove(book, false);
+            return;
+        }
+        final LocalFile localFile = queryLocalFile(activity, book.id);
+        final List<String> labels = new ArrayList<String>();
+        final List<Integer> actions = new ArrayList<Integer>();
+        if (localFile != null) {
+            labels.add(activity.getString(R.string.item_open_local));
+            actions.add(Integer.valueOf(1));
+        }
+        labels.add(activity.getString(R.string.item_view_detail));
+        actions.add(Integer.valueOf(2));
+        labels.add(activity.getString(R.string.item_open_downloads));
+        actions.add(Integer.valueOf(3));
+        labels.add(activity.getString(R.string.item_delete_download));
+        actions.add(Integer.valueOf(4));
+
+        CharSequence[] items = labels.toArray(new CharSequence[labels.size()]);
         new AlertDialog.Builder(activity)
-                .setTitle(R.string.item_more)
+                .setTitle(safeBookTitle(book))
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        confirmRemove(book, downloadedMode);
+                        if (which < 0 || which >= actions.size()) {
+                            return;
+                        }
+                        int action = actions.get(which).intValue();
+                        if (action == 1 && localFile != null) {
+                            launchLocalFile(activity, localFile);
+                        } else if (action == 2) {
+                            BookDetailActivity.open(activity, book);
+                        } else if (action == 3) {
+                            openSystemDownloads(activity);
+                        } else if (action == 4) {
+                            confirmRemove(book, true);
+                        }
                     }
                 })
                 .setNegativeButton(R.string.action_cancel, null)
                 .show();
+    }
+
+    private void openDownloadedBookOrDetail(Activity activity, Book book) {
+        long downloadId = Prefs.getDownloadId(book.id);
+        if (downloadId <= 0L) {
+            BookDetailActivity.open(activity, book);
+            return;
+        }
+        LocalFile localFile = queryLocalFile(activity, book.id);
+        if (localFile != null) {
+            launchLocalFile(activity, localFile);
+            return;
+        }
+        Prefs.removeDownloadId(book.id);
+        Ui.toast(activity, R.string.local_file_unavailable);
+        BookDetailActivity.open(activity, book);
+    }
+
+    private static void launchLocalFile(Activity activity, LocalFile file) {
+        try {
+            Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+            if (file.mimeType != null && file.mimeType.length() > 0) {
+                viewIntent.setDataAndType(file.uri, file.mimeType);
+            } else {
+                viewIntent.setData(file.uri);
+            }
+            viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            activity.startActivity(viewIntent);
+        } catch (ActivityNotFoundException e) {
+            Ui.toast(activity, R.string.no_app_for_book);
+            openSystemDownloads(activity);
+        } catch (Throwable ignored) {
+            openSystemDownloads(activity);
+        }
+    }
+
+    private static void openSystemDownloads(Activity activity) {
+        try {
+            Intent intent = new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS);
+            activity.startActivity(intent);
+        } catch (Throwable ignored) {
+            // 系统未内置下载管理器界面时静默忽略。
+        }
+    }
+
+    private static LocalFile queryLocalFile(Context context, int bookId) {
+        if (context == null || bookId <= 0) {
+            return null;
+        }
+        long downloadId = Prefs.getDownloadId(bookId);
+        if (downloadId <= 0L) {
+            return null;
+        }
+        Cursor cursor = null;
+        try {
+            DownloadManager dm = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
+            if (dm == null) {
+                return null;
+            }
+            DownloadManager.Query query = new DownloadManager.Query().setFilterById(downloadId);
+            cursor = dm.query(query);
+            if (cursor == null || !cursor.moveToFirst()) {
+                return null;
+            }
+            int statusCol = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
+            if (statusCol < 0 || cursor.getInt(statusCol) != DownloadManager.STATUS_SUCCESSFUL) {
+                return null;
+            }
+            Uri uri = dm.getUriForDownloadedFile(downloadId);
+            if (uri == null) {
+                return null;
+            }
+            int mimeCol = cursor.getColumnIndex(DownloadManager.COLUMN_MEDIA_TYPE);
+            String mime = mimeCol >= 0 ? cursor.getString(mimeCol) : null;
+            return new LocalFile(uri, mime);
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (cursor != null) {
+                try {
+                    cursor.close();
+                } catch (Throwable ignored) {
+                    // 忽略。
+                }
+            }
+        }
+    }
+
+    private static final class LocalFile {
+        final Uri uri;
+        final String mimeType;
+
+        LocalFile(Uri uri, String mimeType) {
+            this.uri = uri;
+            this.mimeType = mimeType;
+        }
     }
 
     private void confirmRemove(final Book book, final boolean downloadedMode) {
@@ -438,12 +652,14 @@ public class MyBooksView extends FrameLayout {
             void onMore(Book book);
         }
 
+        private final Context context;
         private final LayoutInflater inflater;
         private final OnMoreClickListener listener;
         private final List<Book> items = new ArrayList<Book>();
         private String mode = MODE_SAVED;
 
         BookListAdapter(Context context, OnMoreClickListener listener) {
+            this.context = context;
             this.inflater = LayoutInflater.from(context);
             this.listener = listener;
         }
@@ -551,8 +767,7 @@ public class MyBooksView extends FrameLayout {
                 holder.author.setText(Ui.text(book.author, ""));
             }
             if (holder.status != null) {
-                holder.status.setText(MODE_DOWNLOADED.equals(mode)
-                        ? R.string.status_downloaded : R.string.status_saved);
+                holder.status.setText(buildMetadataLabel(book));
             }
             if (holder.cover != null) {
                 ImageLoader.get().load(book.cover, holder.cover);
@@ -568,6 +783,44 @@ public class MyBooksView extends FrameLayout {
                 });
             }
             return view;
+        }
+
+        private String buildMetadataLabel(Book book) {
+            StringBuilder sb = new StringBuilder();
+            boolean downloadedMode = MODE_DOWNLOADED.equals(mode);
+            if (downloadedMode && queryLocalFile(context, book.id) != null) {
+                sb.append(context.getString(R.string.status_local_ready));
+            }
+            if (book.extension != null && book.extension.trim().length() > 0) {
+                appendPart(sb, book.extension.trim().toUpperCase(Locale.US));
+            }
+            if (book.filesizeString != null && book.filesizeString.trim().length() > 0) {
+                appendPart(sb, book.filesizeString.trim());
+            }
+            if (downloadedMode && book.dateDownload != null && book.dateDownload.trim().length() > 0) {
+                String date = book.dateDownload.trim();
+                if (date.length() > 10) {
+                    date = date.substring(0, 10);
+                }
+                appendPart(sb, date);
+            } else if (!downloadedMode && book.year != null && book.year.trim().length() > 0
+                    && !"0".equals(book.year.trim())) {
+                appendPart(sb, book.year.trim());
+            }
+            if (sb.length() == 0) {
+                return context.getString(downloadedMode ? R.string.status_downloaded : R.string.status_saved);
+            }
+            return sb.toString();
+        }
+
+        private static void appendPart(StringBuilder sb, String part) {
+            if (part == null || part.length() == 0) {
+                return;
+            }
+            if (sb.length() > 0) {
+                sb.append(" · ");
+            }
+            sb.append(part);
         }
 
         private static final class ViewHolder {

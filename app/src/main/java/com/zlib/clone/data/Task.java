@@ -40,8 +40,10 @@ public final class Task {
     }
 
     private static final int POOL_SIZE = 4;
+    private static final int SLOW_POOL_SIZE = 2;
 
     private static final AtomicInteger THREAD_COUNT = new AtomicInteger(0);
+    private static final AtomicInteger SLOW_THREAD_COUNT = new AtomicInteger(0);
 
     private static final ExecutorService POOL = Executors.newFixedThreadPool(POOL_SIZE, new ThreadFactory() {
         @Override
@@ -52,16 +54,36 @@ public final class Task {
         }
     });
 
+    /** 慢速网页抓取 / PoW / 书目映射专用池，避免占满快池导致 /eapi 接口饥饿。 */
+    private static final ExecutorService SLOW_POOL = Executors.newFixedThreadPool(SLOW_POOL_SIZE, new ThreadFactory() {
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "zlib-slow-" + SLOW_THREAD_COUNT.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        }
+    });
+
     private static volatile Handler sMainHandler;
 
     private Task() {
     }
 
+    /** 在快池（4 守护线程）上执行轻量后台任务，回调 post 回主线程。 */
     public static <T> void run(final Job<T> job, final Ok<T> ok, final Err err) {
+        submit(POOL, job, ok, err);
+    }
+
+    /** 在慢池（2 守护线程）上执行慢速网页/PoW/映射任务，回调 post 回主线程。 */
+    public static <T> void runSlow(final Job<T> job, final Ok<T> ok, final Err err) {
+        submit(SLOW_POOL, job, ok, err);
+    }
+
+    private static <T> void submit(ExecutorService pool, final Job<T> job, final Ok<T> ok, final Err err) {
         if (job == null) {
             return;
         }
-        POOL.execute(new Runnable() {
+        pool.execute(new Runnable() {
             @Override
             public void run() {
                 T value;

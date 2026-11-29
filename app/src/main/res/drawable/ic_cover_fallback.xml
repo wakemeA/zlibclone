@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="128dp"
+    android:viewportWidth="96"
+    android:viewportHeight="128">
+    <!-- 极简书脊与书签轮廓：中性半透灰绿，兼容暖纸浅色与暖墨夜深色底 -->
+    <path
+        android:fillColor="#387A847C"
+        android:pathData="M24,26h44a6,6 0,0 1,6 6v64a6,6 0,0 1,-6 6H24a2,2 0,0 1,-2 -2V28a2,2 0,0 1,2 -2zM28,32v64h40V32H28z" />
+    <path
+        android:fillColor="#4D7A847C"
+        android:pathData="M34,32h3v64h-3zM44,46h16v3H44zM44,54h12v3H44z" />
+</vector>

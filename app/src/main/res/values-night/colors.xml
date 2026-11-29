@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 暖墨夜深色板：低眩光深灰绿纸底 + 提亮墨绿主色，保障夜间阅读对比度 -->
+    <color name="paper">#FF141715</color>
+    <color name="card">#FF1E2320</color>
+    <color name="ink">#FFE7ECE8</color>
+    <color name="ink_secondary">#FF9BA69E</color>
+    <color name="primary">#FF5CA38B</color>
+    <color name="primary_pressed">#FF4B8A75</color>
+    <color name="selected_bg">#FF23362F</color>
+    <color name="divider">#FF2B322E</color>
+    <color name="danger">#FFD97B6E</color>
+    <color name="skeleton">#FF252B27</color>
+    <color name="cover_placeholder">#FF282E2A</color>
+    <color name="on_primary">#FF0E1B16</color>
+    <color name="transparent">#00000000</color>
+    <color name="surface_translucent">#EB1E2320</color>
+    <color name="ripple_neutral">#2EFFFFFF</color>
+    <color name="ripple_primary">#335CA38B</color>
+</resources>

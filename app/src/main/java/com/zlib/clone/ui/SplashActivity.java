@@ -1,10 +1,12 @@
 package com.zlib.clone.ui;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.View;
-import android.widget.Button;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -14,7 +16,6 @@ import com.zlib.clone.data.Task;
 import com.zlib.clone.net.Api;
 import com.zlib.clone.net.Hosts;
 
-import java.util.ArrayList;
 import java.util.List;
 import com.zlib.clone.R;
 
@@ -35,6 +36,12 @@ public class SplashActivity extends Activity {
 
     private boolean probing = false;
     private boolean navigated = false;
+    private int mirrorFillIndex = 0;
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(Ui.wrapThemeContext(newBase));
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,6 +56,37 @@ public class SplashActivity extends Activity {
         serverInput = (EditText) findViewById(R.id.et_splash_server);
         retryButton = findViewById(R.id.btn_splash_retry);
         manualButton = findViewById(R.id.btn_splash_manual);
+        View fillMirrorButton = findViewById(R.id.btn_splash_fill_mirror);
+
+        if (serverInput != null) {
+            serverInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+                @Override
+                public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                    if (actionId == EditorInfo.IME_ACTION_DONE
+                            || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                            && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                        manualProbe();
+                        return true;
+                    }
+                    return false;
+                }
+            });
+        }
+        if (fillMirrorButton != null) {
+            fillMirrorButton.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    List<String> candidates = Hosts.startupCandidates();
+                    if (candidates.isEmpty() || serverInput == null) {
+                        return;
+                    }
+                    String next = candidates.get(mirrorFillIndex % candidates.size());
+                    mirrorFillIndex++;
+                    serverInput.setText(next);
+                    serverInput.setSelection(next.length());
+                }
+            });
+        }
 
         retryButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -73,44 +111,34 @@ public class SplashActivity extends Activity {
         probing = true;
         showLoading();
 
+        // 候选 = 上次成功的地址 → 官方域名列表缓存 → 内置域名（Hosts 内部按 host 去重）。
+        final List<String> candidates = Hosts.startupCandidates();
+        try {
+            statusView.setText(getString(R.string.splash_probing,
+                    Integer.valueOf(candidates.size())));
+        } catch (Throwable ignored) {
+            // 文案设置失败不影响探活。
+        }
+
         Task.run(new Task.Job<String>() {
             @Override
             public String run() throws Exception {
-                List<String> candidates = new ArrayList<String>();
-                String current = safeHost();
-                if (current.length() > 0) {
-                    candidates.add(current);
-                }
-                for (int i = 0; i < Hosts.BUILT_IN.length; i++) {
-                    if (!candidates.contains(Hosts.BUILT_IN[i])) {
-                        candidates.add(Hosts.BUILT_IN[i]);
-                    }
-                }
-                // 首屏总预算：受限网络（被墙/弱网/Tor）下不能让用户对着启动页等好几分钟。
-                // 每个域名探活 4s，这里最多允许累计 30s，超时直接进失败页（可重试/手填地址）。
-                long deadline = System.currentTimeMillis() + 30000L;
-                for (int i = 0; i < candidates.size(); i++) {
-                    if (System.currentTimeMillis() > deadline) {
-                        break;
-                    }
-                    final String candidate = candidates.get(i);
-                    postStatus(candidate);
-                    String base = null;
+                // 并行探活 + 书库级校验；总预算 15s，深度校验全失败时回落到仅探活通过的地址。
+                String base = Hosts.probeFirst(candidates, Hosts.STARTUP_BUDGET_MS);
+                if (base != null && base.length() > 0) {
                     try {
-                        base = Api.get().probeHost(candidate);
+                        Api.get().setBase(base);
                     } catch (Throwable ignored) {
-                        base = null;
+                        // 写 Prefs 失败不影响本次使用。
                     }
-                    if (base != null && base.length() > 0) {
-                        try {
-                            Api.get().setBase(base);
-                        } catch (Throwable ignored) {
-                            // 写 Prefs 失败不影响本次使用。
-                        }
-                        return base;
+                    // 启动成功后异步刷新官方域名列表，供下次启动/故障切换优先使用。
+                    try {
+                        Hosts.refreshDynamicAsync();
+                    } catch (Throwable ignored) {
+                        // 静默失败。
                     }
                 }
-                return null;
+                return base;
             }
         }, new Task.Ok<String>() {
             @Override
@@ -192,33 +220,6 @@ public class SplashActivity extends Activity {
                 showError();
             }
         });
-    }
-
-    private void postStatus(final String host) {
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                if (isFinishing()) {
-                    return;
-                }
-                statusView.setText("正在连接 " + hostName(host) + "…");
-            }
-        });
-    }
-
-    private static String hostName(String host) {
-        if (host == null) {
-            return "";
-        }
-        String value = host.trim();
-        int scheme = value.indexOf("://");
-        if (scheme >= 0) {
-            value = value.substring(scheme + 3);
-        }
-        if (value.endsWith("/")) {
-            value = value.substring(0, value.length() - 1);
-        }
-        return value;
     }
 
     private void goNext() {

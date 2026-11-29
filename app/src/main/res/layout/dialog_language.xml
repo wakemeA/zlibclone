@@ -26,7 +26,8 @@
             android:layout_width="match_parent"
             android:layout_height="@dimen/touch_min"
             android:buttonTint="@color/primary"
-            android:text="en"
+            android:text="@string/lang_en"
+            android:textColor="@color/ink"
             android:textSize="15sp" />
 
         <RadioButton
@@ -34,7 +35,8 @@
             android:layout_width="match_parent"
             android:layout_height="@dimen/touch_min"
             android:buttonTint="@color/primary"
-            android:text="zh"
+            android:text="@string/lang_zh"
+            android:textColor="@color/ink"
             android:textSize="15sp" />
 
         <RadioButton
@@ -42,7 +44,8 @@
             android:layout_width="match_parent"
             android:layout_height="@dimen/touch_min"
             android:buttonTint="@color/primary"
-            android:text="ru"
+            android:text="@string/lang_ru"
+            android:textColor="@color/ink"
             android:textSize="15sp" />
 
         <RadioButton
@@ -50,7 +53,8 @@
             android:layout_width="match_parent"
             android:layout_height="@dimen/touch_min"
             android:buttonTint="@color/primary"
-            android:text="es"
+            android:text="@string/lang_es"
+            android:textColor="@color/ink"
             android:textSize="15sp" />
 
         <RadioButton
@@ -58,7 +62,8 @@
             android:layout_width="match_parent"
             android:layout_height="@dimen/touch_min"
             android:buttonTint="@color/primary"
-            android:text="fr"
+            android:text="@string/lang_fr"
+            android:textColor="@color/ink"
             android:textSize="15sp" />
 
         <RadioButton
@@ -66,7 +71,8 @@
             android:layout_width="match_parent"
             android:layout_height="@dimen/touch_min"
             android:buttonTint="@color/primary"
-            android:text="de"
+            android:text="@string/lang_de"
+            android:textColor="@color/ink"
             android:textSize="15sp" />
     </RadioGroup>
 </LinearLayout>

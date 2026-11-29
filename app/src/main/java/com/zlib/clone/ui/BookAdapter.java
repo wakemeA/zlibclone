@@ -135,13 +135,7 @@ public class BookAdapter extends BaseAdapter {
                 }
             }
             String coverUrl = (book == null || book.cover == null) ? "" : book.cover.trim();
-            if (coverUrl.length() == 0) {
-                // 无封面：清掉旧图并断开 ImageLoader 的 tag 校验，避免复用串图。
-                holder.cover.setTag(null);
-                holder.cover.setImageDrawable(null);
-            } else {
-                ImageLoader.get().load(book.cover, holder.cover);
-            }
+            ImageLoader.get().load(coverUrl, holder.cover);
         }
 
         if (holder.title != null) {

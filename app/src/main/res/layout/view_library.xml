@@ -1,31 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 书库页：标题 + 搜索框 + 榜单分段 + 书封网格（四态：骨架/空/无结果/失败）。 -->
+<!-- 书库页：标题与刷新 + 圆角搜索框 + 最近搜索胶囊 + 榜单分段/搜索状态栏 + 书封网格（四态：骨架/空/无结果/失败）。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/ll_library_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/paper"
-    android:fitsSystemWindows="true"
     android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/tv_library_title"
-        style="@style/TextAppearance.ZL.PageTitle"
+    <LinearLayout
+        android:id="@+id/ll_library_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/screen_margin"
-        android:layout_marginTop="@dimen/space_20"
-        android:layout_marginEnd="0dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text="@string/library_title" />
+        android:layout_marginTop="@dimen/space_16"
+        android:layout_marginEnd="@dimen/space_12"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tv_library_title"
+            style="@style/TextAppearance.ZL.PageTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/library_title" />
+
+        <ImageButton
+            android:id="@+id/btn_library_refresh"
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/action_refresh"
+            android:padding="@dimen/space_12"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_refresh"
+            android:tint="@color/ink_secondary" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/ll_library_search_box"
         android:layout_width="match_parent"
         android:layout_height="@dimen/touch_min"
         android:layout_marginStart="@dimen/screen_margin"
-        android:layout_marginTop="@dimen/space_16"
+        android:layout_marginTop="@dimen/space_12"
         android:layout_marginEnd="@dimen/screen_margin"
         android:background="@drawable/bg_search"
         android:gravity="center_vertical"
@@ -64,7 +82,7 @@
             android:id="@+id/btn_library_clear"
             android:layout_width="@dimen/touch_min"
             android:layout_height="@dimen/touch_min"
-            android:background="@color/transparent"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/search_clear"
             android:padding="@dimen/space_12"
             android:scaleType="centerInside"
@@ -90,14 +108,108 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- 本地最近搜索历史面板：搜索框聚焦且未提交时展开，点击快搜、长按单删 -->
+    <LinearLayout
+        android:id="@+id/ll_library_search_history"
+        style="@style/Widget.ZL.Card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/screen_margin"
+        android:layout_marginTop="@dimen/space_8"
+        android:layout_marginEnd="@dimen/screen_margin"
+        android:orientation="vertical"
+        android:padding="@dimen/space_12"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/TextAppearance.ZL.Caption"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/search_history_title"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btn_library_history_clear"
+                style="@style/TextAppearance.ZL.Caption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:paddingStart="@dimen/space_8"
+                android:paddingTop="@dimen/space_4"
+                android:paddingEnd="@dimen/space_4"
+                android:paddingBottom="@dimen/space_4"
+                android:text="@string/search_history_clear"
+                android:textColor="@color/primary" />
+        </LinearLayout>
+
+        <com.zlib.clone.ui.FlowLayout
+            android:id="@+id/fl_library_history_chips"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_8" />
+
+        <TextView
+            style="@style/TextAppearance.ZL.Caption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_8"
+            android:text="@string/search_history_hint" />
+    </LinearLayout>
+
+    <!-- 搜索结果状态栏：搜索态下替代分段栏，提供显式返回与总数提示 -->
+    <LinearLayout
+        android:id="@+id/ll_library_search_bar"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/touch_min"
+        android:layout_marginStart="@dimen/space_12"
+        android:layout_marginTop="@dimen/space_8"
+        android:layout_marginEnd="@dimen/screen_margin"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/btn_library_search_back"
+            style="@style/TextAppearance.ZL.Breadcrumb"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingStart="@dimen/space_8"
+            android:paddingEnd="@dimen/space_8"
+            android:text="@string/search_back_to_library" />
+
+        <TextView
+            android:id="@+id/tv_library_search_summary"
+            style="@style/TextAppearance.ZL.Caption"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_8"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="end"
+            android:maxLines="1" />
+    </LinearLayout>
+
     <LinearLayout
         android:id="@+id/ll_library_segments"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="40dp"
         android:layout_marginStart="@dimen/screen_margin"
-        android:layout_marginTop="@dimen/space_16"
+        android:layout_marginTop="@dimen/space_12"
         android:layout_marginEnd="@dimen/screen_margin"
-        android:orientation="horizontal">
+        android:background="@drawable/bg_segment_track"
+        android:orientation="horizontal"
+        android:padding="2dp">
 
         <TextView
             android:id="@+id/tv_seg_popular"
@@ -124,8 +236,6 @@
             android:text="@string/segment_liked" />
     </LinearLayout>
 
-
-
     <FrameLayout
         android:id="@+id/fl_library_content"
         android:layout_width="match_parent"
@@ -149,8 +259,7 @@
             android:stretchMode="columnWidth"
             android:verticalSpacing="@dimen/space_12" />
 
-
-        <!-- 首屏骨架：2 行 × 2 格，进入页面/重置加载时显示。 -->
+        <!-- 首屏骨架：与 2/3/4 列网格同构，额外列由代码按屏幕宽度显隐 -->
         <LinearLayout
             android:id="@+id/ll_library_skeleton"
             android:layout_width="match_parent"
@@ -178,6 +287,24 @@
                     android:layout_marginStart="@dimen/space_12"
                     android:layout_weight="1"
                     android:background="@drawable/bg_skeleton" />
+
+                <View
+                    android:id="@+id/v_lib_sk_r1_c3"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="@dimen/space_12"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_skeleton"
+                    android:visibility="gone" />
+
+                <View
+                    android:id="@+id/v_lib_sk_r1_c4"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="@dimen/space_12"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_skeleton"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <LinearLayout
@@ -198,6 +325,24 @@
                     android:layout_marginStart="@dimen/space_12"
                     android:layout_weight="1"
                     android:background="@drawable/bg_skeleton" />
+
+                <View
+                    android:id="@+id/v_lib_sk_r2_c3"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="@dimen/space_12"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_skeleton"
+                    android:visibility="gone" />
+
+                <View
+                    android:id="@+id/v_lib_sk_r2_c4"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="@dimen/space_12"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_skeleton"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
 

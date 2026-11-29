@@ -3,7 +3,8 @@
     android:id="@+id/fl_reader_activity"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/card">
+    android:background="@color/paper"
+    android:fitsSystemWindows="true">
 
     <com.zlib.clone.ui.ReaderView
         android:id="@+id/rv_reader"

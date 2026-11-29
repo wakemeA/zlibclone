@@ -52,23 +52,14 @@ public final class Api {
     private static final int TIMEOUT_MS = 15000;
     /** 探活专用超时：启动时要轮询十几个域名，单个 15s 会让弱网用户等数分钟。 */
     private static final int PROBE_TIMEOUT_MS = 4000;
+    /** 书库级深度探活超时：反爬挑战和书单 JSON 比 info/ok 重，单独放宽到 8s。 */
+    private static final int CONTENT_PROBE_TIMEOUT_MS = 8000;
     private static final String CONTENT_TYPE_FORM = "application/x-www-form-urlencoded; charset=UTF-8";
     /** 仅对当前线程生效的超时覆盖（探活用），null 表示用默认 TIMEOUT_MS。 */
     private static final ThreadLocal<Integer> TIMEOUT_OVERRIDE = new ThreadLocal<Integer>();
 
     /** 单次请求最多跟随的重定向次数；超过视为服务器异常，避免陷入无限跳转环。 */
     private static final int MAX_REDIRECTS = 5;
-
-    /**
-     * 响应 Cookie 存储（域名 → name=value）。
-     *
-     * HttpURLConnection 不会像浏览器那样自动保存 Cookie，而 Z-Library 部分镜像的
-     * DiamWall 反爬会给受保护接口（如 /eapi/book/most-popular）返回 307 跳回同一地址，
-     * 同时下发 __diamwall Cookie —— 客户端必须保存并在下一次请求回传才能通过；
-     * 另外 bsrv Cookie 用于后端服务器粘性。这里按域名保存并自动回传。
-     */
-    private final Map<String, Map<String, String>> cookieJar =
-            new java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>();
 
     private static final Api INSTANCE = new Api();
 
@@ -127,6 +118,67 @@ public final class Api {
         return null;
     }
 
+    /**
+     * 深度探活：探活接口只证明域名可达，部分镜像（DiamWall）会放过 /eapi/info/ok
+     * 却挑战书库接口。这里再请求一次真实书单，能返回非空 books 才算书库可用。
+     *
+     * @param host 已探活通过的规范化 base
+     * @return 书库接口通过返回 true；网络错误、反爬挑战、空书单都返回 false
+     */
+    public boolean probeContent(String host) {
+        String normalized = normalizeHost(host);
+        if (normalized == null) {
+            return false;
+        }
+        try {
+            TIMEOUT_OVERRIDE.set(Integer.valueOf(CONTENT_PROBE_TIMEOUT_MS));
+            JSONObject json = fetch("GET", normalized + "eapi/book/most-popular?page=1", null);
+            if (!isSuccess(json)) {
+                return false;
+            }
+            JSONArray books = json.optJSONArray("books");
+            return books != null && books.length() > 0;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            TIMEOUT_OVERRIDE.remove();
+        }
+    }
+
+    /**
+     * 从当前服务器获取官方域名列表（{@code /eapi/info/domains}），
+     * 过滤掉跳转域名和明确标记无内容的域名。失败由调用方决定是否静默。
+     */
+    public List<String> domains() throws IOException, ApiException {
+        List<String> result = new ArrayList<String>();
+        JSONObject json = fetch("GET", "/eapi/info/domains", null);
+        if (!isSuccess(json)) {
+            return result;
+        }
+        JSONArray array = json.optJSONArray("domains");
+        if (array == null) {
+            return result;
+        }
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject item = array.optJSONObject(i);
+            if (item == null) {
+                continue;
+            }
+            String domain = item.optString("domain", "").trim();
+            if (domain.length() == 0) {
+                continue;
+            }
+            if (item.optBoolean("isRedirector", false)) {
+                continue;
+            }
+            if (item.has("contentAvailable") && !item.optBoolean("contentAvailable", true)) {
+                continue;
+            }
+            result.add(domain);
+        }
+        return result;
+    }
+
     // =====================================================================
     // 认证
     // =====================================================================
@@ -166,10 +218,6 @@ public final class Api {
 
     public Page<Book> mostPopular(int page) throws IOException, ApiException {
         return parsePage(fetch("GET", "/eapi/book/most-popular?page=" + validPage(page), null));
-    }
-
-    public Page<Book> recentlyAdded(int page) throws IOException, ApiException {
-        return parsePage(fetch("GET", "/eapi/book/recently?page=" + validPage(page), null));
     }
 
     public Page<Book> recommended(int page) throws IOException, ApiException {
@@ -279,13 +327,21 @@ public final class Api {
             map.put("remix-userkey", userKey);
         }
         // Cookie：remix 登录态 + 该域名已保存的响应 Cookie（DiamWall 反爬 / bsrv 粘性）。
-        map.put("Cookie", cookieHeader(hostOf(base())));
+        map.put("Cookie", cookieHeader(CookieStore.hostOf(base())));
         map.put("ANDROID-APP-LANGUAGE", safe(Prefs.language()));
         map.put("ANDROID-APP-VERSION", APP_VERSION);
         map.put("appversion", APP_VERSION);
         map.put("ANDROID-OS-VERSION", safe(Build.VERSION.RELEASE));
         map.put("ANDROID-MOBILE-VERSION", safe(Build.MODEL));
         return Collections.unmodifiableMap(map);
+    }
+
+    /**
+     * 返回指定 URL 或域名已保存的响应 Cookie 快照（供 ReaderView 同步到 WebView CookieManager）。
+     * 永远返回非空副本。
+     */
+    public Map<String, String> cookiesFor(String urlOrHost) {
+        return CookieStore.shared().cookiesForHost(urlOrHost);
     }
 
     /**
@@ -356,7 +412,7 @@ public final class Api {
         try {
             while (true) {
                 URL target = new URL(current);
-                String host = hostOf(current);
+                String host = CookieStore.hostOf(current);
                 String cookieForHost = cookieHeader(host);
                 String visitKey = current + "\n" + cookieForHost;
                 if (!visited.add(visitKey)) {
@@ -398,7 +454,7 @@ public final class Api {
                 }
 
                 int code = conn.getResponseCode();
-                storeCookies(host, conn);
+                CookieStore.shared().storeFromConnection(host, conn);
 
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                     String location = conn.getHeaderField("Location");
@@ -471,84 +527,17 @@ public final class Api {
         StringBuilder sb = new StringBuilder();
         sb.append("remix_userId=").append(userId).append("; remix_userkey=")
                 .append(userKey == null ? "" : userKey);
-        Map<String, String> jar;
-        synchronized (cookieJar) {
-            jar = cookieJar.get(host);
-        }
-        if (jar != null) {
-            for (Map.Entry<String, String> entry : jar.entrySet()) {
-                if (entry.getKey() == null || entry.getValue() == null) {
-                    continue;
-                }
-                sb.append("; ").append(entry.getKey()).append('=').append(entry.getValue());
+        Map<String, String> jar = CookieStore.shared().cookiesForHost(host);
+        for (Map.Entry<String, String> entry : jar.entrySet()) {
+            String name = entry.getKey();
+            String value = entry.getValue();
+            if (name == null || value == null
+                    || "remix_userId".equals(name) || "remix_userkey".equals(name)) {
+                continue;
             }
+            sb.append("; ").append(name).append('=').append(value);
         }
         return sb.toString();
-    }
-
-    /** 保存响应里的 Set-Cookie（同名覆盖），供后续请求回传。 */
-    private void storeCookies(String host, HttpURLConnection conn) {
-        if (conn == null || host == null || host.length() == 0) {
-            return;
-        }
-        try {
-            Map<String, List<String>> fields = conn.getHeaderFields();
-            if (fields == null) {
-                return;
-            }
-            for (Map.Entry<String, List<String>> entry : fields.entrySet()) {
-                if (entry.getKey() == null || !"set-cookie".equalsIgnoreCase(entry.getKey())) {
-                    continue;
-                }
-                List<String> values = entry.getValue();
-                if (values == null) {
-                    continue;
-                }
-                for (String value : values) {
-                    addCookie(host, value);
-                }
-            }
-        } catch (Throwable ignored) {
-            // Cookie 解析失败不影响主流程。
-        }
-    }
-
-    private void addCookie(String host, String raw) {
-        if (raw == null || raw.length() == 0) {
-            return;
-        }
-        int semi = raw.indexOf(';');
-        String pair = (semi >= 0 ? raw.substring(0, semi) : raw).trim();
-        int eq = pair.indexOf('=');
-        if (eq <= 0) {
-            return;
-        }
-        String name = pair.substring(0, eq).trim();
-        String value = pair.substring(eq + 1).trim();
-        if (name.length() == 0) {
-            return;
-        }
-        synchronized (cookieJar) {
-            Map<String, String> jar = cookieJar.get(host);
-            if (jar == null) {
-                jar = new LinkedHashMap<String, String>();
-                cookieJar.put(host, jar);
-            }
-            jar.put(name, value);
-        }
-    }
-
-    /** 取 URL 的 host（小写）；解析失败返回 ""。 */
-    private static String hostOf(String url) {
-        if (url == null) {
-            return "";
-        }
-        try {
-            String host = new URL(url).getHost();
-            return host == null ? "" : host.toLowerCase(Locale.US);
-        } catch (Throwable ignored) {
-            return "";
-        }
     }
 
     private static String encodeForm(Map<String, String> form) {

@@ -3,7 +3,6 @@
     android:id="@+id/ll_main_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/paper"
     android:fitsSystemWindows="true"
     android:orientation="vertical">
 
@@ -33,12 +32,15 @@
         <LinearLayout
             android:id="@+id/nav_item_library"
             android:layout_width="0dp"
-            android:layout_height="56dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@color/transparent"
+            android:background="@drawable/bg_nav_item"
             android:contentDescription="@string/tab_library"
             android:gravity="center"
-            android:orientation="vertical">
+            android:minHeight="56dp"
+            android:orientation="vertical"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp">
 
             <ImageView
                 android:id="@+id/iv_nav_library"
@@ -53,6 +55,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="@string/tab_library"
                 android:textColor="@color/ink_secondary"
                 android:textSize="11sp" />
@@ -61,12 +65,15 @@
         <LinearLayout
             android:id="@+id/nav_item_mybooks"
             android:layout_width="0dp"
-            android:layout_height="56dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@color/transparent"
+            android:background="@drawable/bg_nav_item"
             android:contentDescription="@string/tab_mybooks"
             android:gravity="center"
-            android:orientation="vertical">
+            android:minHeight="56dp"
+            android:orientation="vertical"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp">
 
             <ImageView
                 android:id="@+id/iv_nav_mybooks"
@@ -81,6 +88,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="@string/tab_mybooks"
                 android:textColor="@color/ink_secondary"
                 android:textSize="11sp" />
@@ -89,12 +98,15 @@
         <LinearLayout
             android:id="@+id/nav_item_reader"
             android:layout_width="0dp"
-            android:layout_height="56dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@color/transparent"
+            android:background="@drawable/bg_nav_item"
             android:contentDescription="@string/tab_reader"
             android:gravity="center"
-            android:orientation="vertical">
+            android:minHeight="56dp"
+            android:orientation="vertical"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp">
 
             <ImageView
                 android:id="@+id/iv_nav_reader"
@@ -109,6 +121,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="@string/tab_reader"
                 android:textColor="@color/ink_secondary"
                 android:textSize="11sp" />
@@ -117,12 +131,15 @@
         <LinearLayout
             android:id="@+id/nav_item_profile"
             android:layout_width="0dp"
-            android:layout_height="56dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@color/transparent"
+            android:background="@drawable/bg_nav_item"
             android:contentDescription="@string/tab_profile"
             android:gravity="center"
-            android:orientation="vertical">
+            android:minHeight="56dp"
+            android:orientation="vertical"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp">
 
             <ImageView
                 android:id="@+id/iv_nav_profile"
@@ -137,6 +154,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="@string/tab_profile"
                 android:textColor="@color/ink_secondary"
                 android:textSize="11sp" />

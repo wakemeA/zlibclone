@@ -1,6 +1,7 @@
 package com.zlib.clone.ui;
 
 import android.app.Activity;
+import android.content.Context;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -35,6 +36,11 @@ public class MainActivity extends Activity {
     private ProfileView profileView;
 
     private int currentTab = 0;
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(Ui.wrapThemeContext(newBase));
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -93,10 +99,19 @@ public class MainActivity extends Activity {
                 navItems[i].setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        selectTab(index);
+                        if (index == currentTab) {
+                            scrollCurrentTabToTop();
+                        } else {
+                            selectTab(index);
+                        }
                     }
                 });
             }
+        }
+
+        if (savedInstanceState != null) {
+            libraryView.restoreState(savedInstanceState);
+            myBooksView.restoreState(savedInstanceState);
         }
 
         int startTab = (savedInstanceState == null) ? 0
@@ -121,8 +136,8 @@ public class MainActivity extends Activity {
             }
         }
 
-        int primary = getResources().getColor(R.color.primary);
-        int muted = getResources().getColor(R.color.ink_secondary);
+        int primary = Ui.color(this, R.color.primary);
+        int muted = Ui.color(this, R.color.ink_secondary);
         String[] labels = new String[]{
                 getString(R.string.tab_library),
                 getString(R.string.tab_mybooks),
@@ -134,7 +149,6 @@ public class MainActivity extends Activity {
             LinearLayout item = navItems[i];
             if (item != null) {
                 item.setSelected(selected);
-                item.setBackgroundResource(selected ? R.drawable.bg_nav_selected : R.color.transparent);
                 item.setContentDescription(selected
                         ? getString(R.string.tab_selected_desc, labels[i]) : labels[i]);
                 item.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
@@ -163,6 +177,36 @@ public class MainActivity extends Activity {
     /** 供空态「去书库」使用。 */
     public void switchToLibraryTab() {
         selectTab(0);
+    }
+
+    /** 再次点击当前已选中的底部导航 Tab 时快速回到顶部。 */
+    private void scrollCurrentTabToTop() {
+        if (currentTab == 0 && libraryView != null) {
+            libraryView.scrollToTop();
+        } else if (currentTab == 1 && myBooksView != null) {
+            myBooksView.scrollToTop();
+        } else if (currentTab == 2 && readerView != null) {
+            readerView.scrollToTop();
+        } else if (currentTab == 3 && profileView != null) {
+            profileView.scrollToTop();
+        }
+    }
+
+    /** 服务器地址变更时广播各常驻页面清理旧站点缓存并按需重载。 */
+    public void notifyServerChanged() {
+        if (libraryView != null) {
+            libraryView.onServerChanged();
+        }
+        if (myBooksView != null) {
+            myBooksView.onServerChanged();
+        }
+    }
+
+    /** 内容语言变更时通知书库清理榜单缓存并按需重载。 */
+    public void notifyLanguageChanged() {
+        if (libraryView != null) {
+            libraryView.onLanguageChanged();
+        }
     }
 
     /**
@@ -205,6 +249,12 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putInt(STATE_TAB, currentTab);
+        if (libraryView != null) {
+            libraryView.saveState(outState);
+        }
+        if (myBooksView != null) {
+            myBooksView.saveState(outState);
+        }
     }
 
     @Override

@@ -2,10 +2,9 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/fl_reader_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/paper">
+    android:layout_height="match_parent">
 
-    <!-- 未进入阅读时的落地页：标题 + 上次阅读卡片 / 空态 / 错误态 -->
+    <!-- 未进入阅读时的落地页：标题 + 上次阅读主卡 + 最近阅读书架 / 空态 / 错误态 -->
     <ScrollView
         android:id="@+id/sv_reader_landing"
         android:layout_width="match_parent"
@@ -28,7 +27,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/reader_title" />
 
-            <!-- 有可恢复的上次阅读记录 -->
+            <!-- 有可恢复的上次阅读主卡片（带封面缩略图） -->
             <LinearLayout
                 android:id="@+id/ll_reader_last_card"
                 style="@style/Widget.ZL.Card"
@@ -38,21 +37,55 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
-                <TextView
-                    android:id="@+id/tv_reader_book"
-                    style="@style/TextAppearance.ZL.Section"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="2" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/tv_reader_last_caption"
-                    style="@style/TextAppearance.ZL.Caption"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_4"
-                    android:text="@string/reader_last_caption" />
+                    <ImageView
+                        android:id="@+id/iv_reader_last_cover"
+                        android:layout_width="@dimen/cover_width_list"
+                        android:layout_height="@dimen/cover_height_list"
+                        android:background="@drawable/bg_cover_placeholder"
+                        android:clipToOutline="true"
+                        android:contentDescription="@string/cover_desc"
+                        android:scaleType="centerCrop" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/space_12"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tv_reader_book"
+                            style="@style/TextAppearance.ZL.Section"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="2" />
+
+                        <TextView
+                            android:id="@+id/tv_reader_last_author"
+                            style="@style/TextAppearance.ZL.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_4"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:visibility="gone" />
+
+                        <TextView
+                            android:id="@+id/tv_reader_last_caption"
+                            style="@style/TextAppearance.ZL.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_4"
+                            android:text="@string/reader_last_caption" />
+                    </LinearLayout>
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/btn_reader_continue"
@@ -61,6 +94,50 @@
                     android:layout_height="@dimen/touch_min"
                     android:layout_marginTop="@dimen/space_16"
                     android:text="@string/reader_continue" />
+            </LinearLayout>
+
+            <!-- 最近阅读书架（最多 5 本，除顶部主卡外展示其余记录） -->
+            <LinearLayout
+                android:id="@+id/ll_reader_recent_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_24"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        style="@style/TextAppearance.ZL.Section"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/reader_recent_section" />
+
+                    <TextView
+                        android:id="@+id/btn_reader_recent_clear"
+                        style="@style/TextAppearance.ZL.Caption"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:gravity="center"
+                        android:minHeight="@dimen/touch_min"
+                        android:paddingStart="@dimen/space_8"
+                        android:paddingEnd="@dimen/space_4"
+                        android:text="@string/reader_recent_clear"
+                        android:textColor="@color/primary" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/ll_reader_recent_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_8"
+                    android:orientation="vertical" />
             </LinearLayout>
 
             <!-- 没有任何阅读记录 -->
@@ -155,55 +232,106 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- 沉浸阅读 -->
-    <FrameLayout
+    <!-- 沉浸阅读：独立顶部轻量工具条 + 水平进度条 + 下方 WebView，绝不遮挡网页左上角目录 -->
+    <LinearLayout
         android:id="@+id/fl_reader_reading"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@color/card"
+        android:orientation="vertical"
         android:visibility="gone">
 
-        <WebView
-            android:id="@+id/wv_reader"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <ProgressBar
-            android:id="@+id/pb_reader"
-            style="?android:attr/progressBarStyleSmall"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:visibility="gone" />
-
         <LinearLayout
-            android:id="@+id/btn_reader_exit"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="@dimen/touch_min"
-            android:layout_gravity="top|start"
-            android:layout_margin="@dimen/space_12"
-            android:background="@drawable/bg_reader_exit"
-            android:contentDescription="@string/reader_exit"
-            android:gravity="center"
+            android:background="@color/paper"
+            android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="@dimen/space_12"
-            android:paddingEnd="@dimen/space_16">
+            android:paddingStart="@dimen/space_4"
+            android:paddingEnd="@dimen/space_8">
 
-            <ImageView
-                android:layout_width="@dimen/icon_action"
-                android:layout_height="@dimen/icon_action"
-                android:contentDescription="@null"
+            <ImageButton
+                android:id="@+id/btn_reader_exit"
+                android:layout_width="@dimen/touch_min"
+                android:layout_height="@dimen/touch_min"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/reader_exit"
+                android:padding="@dimen/space_12"
+                android:scaleType="centerInside"
                 android:src="@drawable/ic_back"
-                android:tint="@color/primary" />
+                android:tint="@color/ink" />
 
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/tv_reader_toolbar_title"
+                style="@style/TextAppearance.ZL.Body"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/space_4"
-                android:text="@string/reader_exit"
-                android:textColor="@color/primary"
-                android:textSize="13sp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/reader_title"
                 android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btn_reader_reload"
+                android:layout_width="@dimen/touch_min"
+                android:layout_height="@dimen/touch_min"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/reader_reload"
+                android:padding="@dimen/space_12"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_refresh"
+                android:tint="@color/ink_secondary" />
+
+            <TextView
+                android:id="@+id/btn_reader_open_browser"
+                style="@style/TextAppearance.ZL.Caption"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingStart="@dimen/space_8"
+                android:paddingEnd="@dimen/space_8"
+                android:text="@string/reader_open_browser"
+                android:textColor="@color/primary" />
         </LinearLayout>
-    </FrameLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider" />
+
+        <ProgressBar
+            android:id="@+id/pb_reader_bar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:max="100"
+            android:progress="0"
+            android:progressBackgroundTint="@color/transparent"
+            android:progressTint="@color/primary"
+            android:visibility="gone" />
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <WebView
+                android:id="@+id/wv_reader"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <ProgressBar
+                android:id="@+id/pb_reader"
+                style="?android:attr/progressBarStyleSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
 </FrameLayout>

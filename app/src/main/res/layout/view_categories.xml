@@ -6,7 +6,6 @@
     android:id="@+id/ll_categories_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/paper"
     android:orientation="vertical">
 
     <LinearLayout
@@ -15,6 +14,7 @@
         android:layout_height="@dimen/breadcrumb_height"
         android:layout_marginStart="@dimen/space_12"
         android:layout_marginTop="@dimen/space_4"
+        android:layout_marginEnd="@dimen/space_12"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">
@@ -38,10 +38,12 @@
         <TextView
             android:id="@+id/btn_cat_back_parent"
             style="@style/TextAppearance.ZL.Breadcrumb"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:clickable="true"
+            android:ellipsize="end"
             android:focusable="true"
             android:gravity="center_vertical"
             android:maxLines="1"
@@ -49,6 +51,22 @@
             android:paddingStart="@dimen/space_8"
             android:paddingEnd="@dimen/space_8"
             android:visibility="gone" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="0.01" />
+
+        <ImageButton
+            android:id="@+id/btn_cat_refresh"
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/action_refresh"
+            android:padding="@dimen/space_12"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_refresh"
+            android:tint="@color/ink_secondary" />
     </LinearLayout>
 
     <TextView
@@ -177,7 +195,7 @@
                     android:background="@drawable/bg_skeleton" />
             </LinearLayout>
 
-            <!-- 网格骨架：L2 分类书单首次加载时显示（2 行 × 2 列，与书封网格同构）。 -->
+            <!-- 网格骨架：L2 分类书单首次加载时显示（2 行 × 2/3/4 列，与真实网格同构）。 -->
             <LinearLayout
                 android:id="@+id/ll_cat_skeleton_grid"
                 android:layout_width="match_parent"
@@ -202,6 +220,24 @@
                         android:layout_marginStart="@dimen/space_12"
                         android:layout_weight="1"
                         android:background="@drawable/bg_skeleton_card" />
+
+                    <View
+                        android:id="@+id/v_cat_sk_r1_c3"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="@dimen/space_12"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_skeleton_card"
+                        android:visibility="gone" />
+
+                    <View
+                        android:id="@+id/v_cat_sk_r1_c4"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="@dimen/space_12"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_skeleton_card"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -222,6 +258,24 @@
                         android:layout_marginStart="@dimen/space_12"
                         android:layout_weight="1"
                         android:background="@drawable/bg_skeleton_card" />
+
+                    <View
+                        android:id="@+id/v_cat_sk_r2_c3"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="@dimen/space_12"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_skeleton_card"
+                        android:visibility="gone" />
+
+                    <View
+                        android:id="@+id/v_cat_sk_r2_c4"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="@dimen/space_12"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_skeleton_card"
+                        android:visibility="gone" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>

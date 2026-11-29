@@ -11,8 +11,10 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.zlib.clone.R;
@@ -20,7 +22,9 @@ import com.zlib.clone.data.Prefs;
 import com.zlib.clone.data.Task;
 import com.zlib.clone.model.User;
 import com.zlib.clone.net.Api;
+import com.zlib.clone.net.Hosts;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -37,6 +41,7 @@ public class ProfileView extends FrameLayout {
             R.id.rb_lang_es, R.id.rb_lang_fr, R.id.rb_lang_de
     };
 
+    private ScrollView rootScroll;
     private View accountContent;
     private View accountSkeleton;
     private View accountError;
@@ -56,6 +61,7 @@ public class ProfileView extends FrameLayout {
 
     private TextView settingServerValue;
     private TextView settingLanguageValue;
+    private TextView settingThemeValue;
 
     private boolean refreshing;
     private boolean hasContent;
@@ -73,6 +79,7 @@ public class ProfileView extends FrameLayout {
     private void init(Context context) {
         LayoutInflater.from(context).inflate(R.layout.view_profile, this, true);
 
+        rootScroll = (ScrollView) findViewById(R.id.sv_profile_root);
         accountContent = findViewById(R.id.ll_account_content);
         accountSkeleton = findViewById(R.id.ll_account_skeleton);
         accountError = findViewById(R.id.ll_account_error);
@@ -92,6 +99,7 @@ public class ProfileView extends FrameLayout {
 
         settingServerValue = (TextView) findViewById(R.id.tv_setting_server_value);
         settingLanguageValue = (TextView) findViewById(R.id.tv_setting_language_value);
+        settingThemeValue = (TextView) findViewById(R.id.tv_setting_theme_value);
 
         if (accountRefreshButton != null) {
             accountRefreshButton.setOnClickListener(new View.OnClickListener() {
@@ -149,6 +157,15 @@ public class ProfileView extends FrameLayout {
                 }
             });
         }
+        View themeRow = findViewById(R.id.rl_setting_theme);
+        if (themeRow != null) {
+            themeRow.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showThemeDialog();
+                }
+            });
+        }
         View logout = findViewById(R.id.tv_profile_logout);
         if (logout != null) {
             logout.setOnClickListener(new View.OnClickListener() {
@@ -173,6 +190,19 @@ public class ProfileView extends FrameLayout {
             return;
         }
         loadProfile();
+    }
+
+    /** 再次点击「我的」底栏时平滑回顶。 */
+    public void scrollToTop() {
+        if (rootScroll != null) {
+            rootScroll.smoothScrollTo(0, 0);
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        Ui.setSkeletonPulse(accountSkeleton, false);
+        super.onDetachedFromWindow();
     }
 
     private void loadProfile() {
@@ -258,11 +288,13 @@ public class ProfileView extends FrameLayout {
     private void showSkeleton() {
         Ui.display(accountContent, false);
         Ui.display(accountSkeleton, true);
+        Ui.setSkeletonPulse(accountSkeleton, true);
         Ui.display(accountError, false);
         Ui.display(accountLoggedOut, false);
     }
 
     private void showContent() {
+        Ui.setSkeletonPulse(accountSkeleton, false);
         Ui.display(accountSkeleton, false);
         Ui.display(accountError, false);
         Ui.display(accountLoggedOut, false);
@@ -271,6 +303,7 @@ public class ProfileView extends FrameLayout {
 
     private void showAccountError(String message) {
         hasContent = false;
+        Ui.setSkeletonPulse(accountSkeleton, false);
         Ui.display(accountContent, false);
         Ui.display(accountSkeleton, false);
         Ui.display(accountLoggedOut, false);
@@ -282,6 +315,7 @@ public class ProfileView extends FrameLayout {
 
     private void showLoggedOut() {
         hasContent = false;
+        Ui.setSkeletonPulse(accountSkeleton, false);
         Ui.display(accountContent, false);
         Ui.display(accountSkeleton, false);
         Ui.display(accountError, false);
@@ -352,6 +386,8 @@ public class ProfileView extends FrameLayout {
             quotaProgress.setMax(limit);
             int progress = today < 0 ? 0 : (today > limit ? limit : today);
             quotaProgress.setProgress(progress);
+            quotaProgress.setContentDescription(
+                    context.getString(R.string.quota_progress_desc, progress, limit));
         }
     }
 
@@ -368,7 +404,10 @@ public class ProfileView extends FrameLayout {
             settingServerValue.setText(safeHost());
         }
         if (settingLanguageValue != null) {
-            settingLanguageValue.setText(safeLanguage());
+            settingLanguageValue.setText(languageDisplayName(safeLanguage()));
+        }
+        if (settingThemeValue != null) {
+            settingThemeValue.setText(themeDisplayName(Prefs.themeMode()));
         }
     }
 
@@ -382,11 +421,16 @@ public class ProfileView extends FrameLayout {
         View content = LayoutInflater.from(activity).inflate(R.layout.dialog_server, null);
         final EditText input = (EditText) content.findViewById(R.id.et_dialog_server);
         final TextView error = (TextView) content.findViewById(R.id.tv_dialog_error);
+        final View probingRow = content.findViewById(R.id.ll_dialog_server_probing);
+        final LinearLayout mirrorsRow = (LinearLayout) content.findViewById(R.id.ll_dialog_server_mirrors);
         if (input != null) {
             input.setText(safeHost());
             if (input.getText() != null) {
                 input.setSelection(input.getText().length());
             }
+        }
+        if (mirrorsRow != null) {
+            populateMirrorChips(activity, mirrorsRow, input, error);
         }
         final AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle(R.string.dialog_server_title)
@@ -400,16 +444,49 @@ public class ProfileView extends FrameLayout {
             positive.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    submitServer(activity, dialog, input, error, positive);
+                    submitServer(activity, dialog, input, error, probingRow, positive);
                 }
             });
         }
     }
 
+    private void populateMirrorChips(Activity activity, LinearLayout container,
+                                     final EditText input, final TextView error) {
+        container.removeAllViews();
+        List<String> candidates = Hosts.startupCandidates();
+        LayoutInflater inflater = LayoutInflater.from(activity);
+        int limit = Math.min(candidates.size(), 6);
+        for (int i = 0; i < limit; i++) {
+            final String candidate = candidates.get(i);
+            if (candidate == null || candidate.trim().length() == 0) {
+                continue;
+            }
+            View chip = inflater.inflate(R.layout.row_language_chip, container, false);
+            TextView label = (TextView) chip.findViewById(R.id.tv_language_chip);
+            if (label != null) {
+                String hostLabel = Hosts.hostOf(candidate);
+                label.setText(hostLabel.length() > 0 ? hostLabel : candidate);
+            }
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (input != null) {
+                        input.setText(candidate);
+                        input.setSelection(candidate.length());
+                    }
+                    if (error != null) {
+                        Ui.display(error, false);
+                    }
+                }
+            });
+            container.addView(chip);
+        }
+    }
+
     private void submitServer(final Activity activity, final AlertDialog dialog,
                               final EditText input, final TextView error,
-                              final Button saveButton) {
-        String value = input == null || input.getText() == null
+                              final View probingRow, final Button saveButton) {
+        final String value = input == null || input.getText() == null
                 ? "" : input.getText().toString().trim();
         if (!isHttpAddress(value)) {
             if (error != null) {
@@ -424,6 +501,10 @@ public class ProfileView extends FrameLayout {
         if (saveButton != null) {
             saveButton.setEnabled(false);
         }
+        if (input != null) {
+            input.setEnabled(false);
+        }
+        Ui.display(probingRow, true);
         Task.run(new Task.Job<String>() {
             @Override
             public String run() throws Exception {
@@ -432,20 +513,27 @@ public class ProfileView extends FrameLayout {
         }, new Task.Ok<String>() {
             @Override
             public void ok(String resolved) {
+                Ui.display(probingRow, false);
                 if (saveButton != null) {
                     saveButton.setEnabled(true);
                 }
-                if (activity.isFinishing()) {
+                if (input != null) {
+                    input.setEnabled(true);
+                }
+                if (activity.isFinishing() || activity.isDestroyed()) {
                     return;
                 }
                 if (resolved != null && resolved.length() > 0) {
                     Api.get().setBase(resolved);
+                    if (activity instanceof MainActivity) {
+                        ((MainActivity) activity).notifyServerChanged();
+                    }
                     Ui.toast(activity, R.string.setting_saved);
                     updateSettingValues();
                     if (dialog.isShowing()) {
                         dialog.dismiss();
                     }
-                    // 站点变了，账户信息需要重新拉一次（MainActivity 没有刷新书库的接口）。
+                    // 站点变了，账户信息需要重新拉一次。
                     loadProfile();
                 } else {
                     // 探测失败：保持弹窗，只 toast。
@@ -455,10 +543,14 @@ public class ProfileView extends FrameLayout {
         }, new Task.Err() {
             @Override
             public void err(Exception e) {
+                Ui.display(probingRow, false);
                 if (saveButton != null) {
                     saveButton.setEnabled(true);
                 }
-                if (activity.isFinishing()) {
+                if (input != null) {
+                    input.setEnabled(true);
+                }
+                if (activity.isFinishing() || activity.isDestroyed()) {
                     return;
                 }
                 Ui.toast(activity, R.string.refresh_failed);
@@ -500,6 +592,9 @@ public class ProfileView extends FrameLayout {
                             return;
                         }
                         Api.get().setLanguage(code);
+                        if (activity instanceof MainActivity) {
+                            ((MainActivity) activity).notifyLanguageChanged();
+                        }
                         Ui.toast(activity, R.string.setting_saved);
                         updateSettingValues();
                     }
@@ -528,6 +623,87 @@ public class ProfileView extends FrameLayout {
             }
         }
         return null;
+    }
+
+    private String languageDisplayName(String code) {
+        if (code == null) {
+            return string(R.string.lang_en);
+        }
+        String lower = code.trim().toLowerCase(Locale.US);
+        if ("zh".equals(lower)) {
+            return string(R.string.lang_zh);
+        }
+        if ("ru".equals(lower)) {
+            return string(R.string.lang_ru);
+        }
+        if ("es".equals(lower)) {
+            return string(R.string.lang_es);
+        }
+        if ("fr".equals(lower)) {
+            return string(R.string.lang_fr);
+        }
+        if ("de".equals(lower)) {
+            return string(R.string.lang_de);
+        }
+        return string(R.string.lang_en);
+    }
+
+    // ------------------------------------------------------------------ 外观主题
+
+    private void showThemeDialog() {
+        final Activity activity = activity();
+        if (activity == null || activity.isFinishing()) {
+            return;
+        }
+        View content = LayoutInflater.from(activity).inflate(R.layout.dialog_theme, null);
+        final RadioGroup group = (RadioGroup) content.findViewById(R.id.rg_dialog_theme);
+        if (group != null) {
+            int current = Prefs.themeMode();
+            int checkedId = R.id.rb_theme_system;
+            if (current == Prefs.THEME_LIGHT) {
+                checkedId = R.id.rb_theme_light;
+            } else if (current == Prefs.THEME_DARK) {
+                checkedId = R.id.rb_theme_dark;
+            }
+            group.check(checkedId);
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle(R.string.dialog_theme_title)
+                .setView(content)
+                .setPositiveButton(R.string.action_confirm, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (group == null) {
+                            return;
+                        }
+                        int id = group.getCheckedRadioButtonId();
+                        int targetMode = Prefs.THEME_SYSTEM;
+                        if (id == R.id.rb_theme_light) {
+                            targetMode = Prefs.THEME_LIGHT;
+                        } else if (id == R.id.rb_theme_dark) {
+                            targetMode = Prefs.THEME_DARK;
+                        }
+                        if (targetMode != Prefs.themeMode()) {
+                            Prefs.setThemeMode(targetMode);
+                            updateSettingValues();
+                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                activity.recreate();
+                            }
+                        }
+                    }
+                })
+                .setNegativeButton(R.string.action_cancel, null)
+                .show();
+    }
+
+    private String themeDisplayName(int mode) {
+        if (mode == Prefs.THEME_LIGHT) {
+            return string(R.string.theme_light);
+        }
+        if (mode == Prefs.THEME_DARK) {
+            return string(R.string.theme_dark);
+        }
+        return string(R.string.theme_system);
     }
 
     // -------------------------------------------------------------------- 退出登录

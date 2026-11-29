@@ -14,4 +14,7 @@
     <color name="cover_placeholder">#FFEDE8DC</color>
     <color name="on_primary">#FFFFFFFF</color>
     <color name="transparent">#00000000</color>
+    <color name="surface_translucent">#F2FFFFFF</color>
+    <color name="ripple_neutral">#22000000</color>
+    <color name="ripple_primary">#222F5D4D</color>
 </resources>

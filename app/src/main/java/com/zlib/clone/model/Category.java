@@ -34,7 +34,7 @@ public class Category {
      * 一级分类在目录里的链接只有 /category/17（没有 slug），单独拼 /category/17/s/ 会 404；
      * 因此语言筛选的 URL 以分类页 HTML 里 searchForm 的 action 为准（首次打开书单时回填）。
      */
-    public String searchBase = "";
+    public volatile String searchBase = "";
 
     public boolean isRoot() {
         return parentId <= 0;

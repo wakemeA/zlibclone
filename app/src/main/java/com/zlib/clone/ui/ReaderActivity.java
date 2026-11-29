@@ -1,6 +1,7 @@
 package com.zlib.clone.ui;
 
 import android.app.Activity;
+import android.content.Context;
 import android.os.Bundle;
 
 import com.zlib.clone.R;
@@ -14,6 +15,11 @@ public class ReaderActivity extends Activity {
     private ReaderView readerView;
 
     @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(Ui.wrapThemeContext(newBase));
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ui.init(this);
@@ -22,6 +28,9 @@ public class ReaderActivity extends Activity {
         readerView = (ReaderView) findViewById(R.id.rv_reader);
         String url = getIntent() == null ? null : getIntent().getStringExtra(ReaderView.KEY_URL);
         String title = getIntent() == null ? null : getIntent().getStringExtra(ReaderView.KEY_TITLE);
+        String author = getIntent() == null ? null : getIntent().getStringExtra(ReaderView.KEY_AUTHOR);
+        String cover = getIntent() == null ? null : getIntent().getStringExtra(ReaderView.KEY_COVER);
+        int bookId = getIntent() == null ? 0 : getIntent().getIntExtra(ReaderView.KEY_BOOK_ID, 0);
         if (url == null || url.length() == 0) {
             url = ReaderView.getLastUrl(this);
         }
@@ -29,6 +38,7 @@ public class ReaderActivity extends Activity {
             title = ReaderView.getLastTitle(this);
         }
         if (readerView != null) {
+            final boolean launchedDirect = url != null && url.length() > 0;
             readerView.setListener(new ReaderView.Listener() {
                 @Override
                 public void onGoLibrary() {
@@ -37,11 +47,13 @@ public class ReaderActivity extends Activity {
 
                 @Override
                 public void onImmersiveChanged(boolean immersive) {
-                    // 独立阅读页没有底部导航，无需处理。
+                    if (!immersive && launchedDirect && !readerView.isShowingError() && !isFinishing()) {
+                        finish();
+                    }
                 }
             });
-            if (url != null && url.length() > 0) {
-                readerView.load(url, title);
+            if (launchedDirect) {
+                readerView.load(url, title, author, cover, bookId);
             } else {
                 readerView.showLanding();
             }

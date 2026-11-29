@@ -140,6 +140,7 @@
     <!-- 登录 / 启动 / 详情（沿用旧版功能） -->
     <string name="splash_subtitle">自由的电子书图书馆</string>
     <string name="splash_connecting">正在连接服务器…</string>
+    <string name="splash_probing">正在并行探测 %1$d 个服务器…</string>
     <string name="splash_failed">暂时无法连接任何服务器，请检查网络后重试，或在下方手动填写可用的服务器地址。</string>
     <string name="splash_retry">重试</string>
     <string name="splash_manual_apply">使用此地址</string>
@@ -170,4 +171,44 @@
     <string name="download_default_message">未能获得可用的格式信息。继续将请求并下载服务器提供的默认文件，格式和大小以服务器返回为准；成功加入系统下载队列后会显示文件名。</string>
     <string name="download_default_action">尝试默认下载</string>
     <string name="download_format_unknown">格式未知</string>
+
+    <!-- UI/UX 优化扩展文案 -->
+    <string name="setting_theme">外观主题</string>
+    <string name="setting_theme_desc">切换暖纸浅色或护眼暖墨夜主题</string>
+    <string name="dialog_theme_title">外观主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">暖纸浅色</string>
+    <string name="theme_dark">护眼深色</string>
+    <string name="lang_en">English (en)</string>
+    <string name="lang_zh">中文 (zh)</string>
+    <string name="lang_ru">Русский (ru)</string>
+    <string name="lang_es">Español (es)</string>
+    <string name="lang_fr">Français (fr)</string>
+    <string name="lang_de">Deutsch (de)</string>
+    <string name="dialog_server_probing">正在检测服务器可用性…</string>
+    <string name="dialog_server_mirrors_hint">候选镜像（点击快速填入）：</string>
+    <string name="detail_desc_expand">展开全部</string>
+    <string name="detail_desc_collapse">收起</string>
+    <string name="detail_isbn_copied">已复制 ISBN：%1$s</string>
+    <string name="detail_isbn_prefix">ISBN %1$s</string>
+    <string name="search_history_title">最近搜索</string>
+    <string name="search_history_clear">清空</string>
+    <string name="search_history_hint">点击快搜 · 长按可单条删除</string>
+    <string name="search_back_to_library">‹ 返回书库</string>
+    <string name="search_result_summary">「%1$s」共 %2$d 本</string>
+    <string name="search_result_summary_plain">「%1$s」搜索结果</string>
+    <string name="status_local_ready">本地可读</string>
+    <string name="item_view_detail">查看书籍详情</string>
+    <string name="item_open_local">打开本地文件</string>
+    <string name="item_open_downloads">打开系统下载目录</string>
+    <string name="local_file_unavailable">本地文件已移动或删除，为你打开书籍详情</string>
+    <string name="no_app_for_book">未找到可打开此电子书的应用，已为你打开下载目录</string>
+    <string name="reader_recent_section">最近阅读</string>
+    <string name="reader_recent_clear">清空记录</string>
+    <string name="reader_open_browser">浏览器打开</string>
+    <string name="reader_reload">刷新页面</string>
+    <string name="password_toggle_show">显示密码</string>
+    <string name="password_toggle_hide">隐藏密码</string>
+    <string name="splash_use_default_mirror">填入推荐镜像</string>
+    <string name="quota_progress_desc">今日已使用 %1$d 次，共 %2$d 次额度</string>
 </resources>

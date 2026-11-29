@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ZLibClone 构建脚本：aapt2 -> javac -> d8 -> zip -> zipalign -> apksigner
-# 用法: bash tools/build.sh [debug]
+# 用法: bash tools/build.sh
+# 可选环境变量覆盖: ANDROID_HOME / AAPT2_BIN / D8_BIN / ZIPALIGN_BIN / APKSIGNER_BIN
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,7 +36,7 @@ echo "[2/6] aapt2 link"
   -R "$OUT/res.zip" \
   --java "$OUT/gen" \
   --min-sdk-version 21 --target-sdk-version 33 \
-  --version-code 9 --version-name "1.2.2" \
+  --version-code 10 --version-name "1.3.0" \
   --auto-add-overlay
 
 echo "[3/6] javac"
@@ -53,7 +54,7 @@ find "$OUT/classes" -name '*.class' | sort > "$OUT/classes.txt"
 
 echo "[5/6] package"
 cp "$OUT/base.apk" "$OUT/unsigned.apk"
-( cd "$OUT" && zip -q -j unsigned.apk dex/classes.dex )
+( cd "$OUT" && zip -q -0 -j unsigned.apk dex/classes.dex )
 "$ZIPALIGN" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
 echo "[6/6] sign"

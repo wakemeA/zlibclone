@@ -4,6 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/paper"
+    android:fitsSystemWindows="true"
     android:orientation="vertical">
 
     <!-- 顶部返回栏 -->
@@ -47,16 +48,17 @@
             android:paddingStart="@dimen/screen_margin"
             android:paddingTop="@dimen/space_8"
             android:paddingEnd="@dimen/screen_margin"
-            android:paddingBottom="@dimen/space_32">
+            android:paddingBottom="@dimen/space_24">
 
             <ImageView
                 android:id="@+id/iv_detail_cover"
-                android:layout_width="140dp"
-                android:layout_height="190dp"
+                android:layout_width="132dp"
+                android:layout_height="180dp"
                 android:layout_gravity="center_horizontal"
                 android:background="@drawable/bg_cover_placeholder"
+                android:clipToOutline="true"
                 android:contentDescription="@string/cover_desc"
-                android:scaleType="centerInside" />
+                android:scaleType="centerCrop" />
 
             <TextView
                 android:id="@+id/tv_detail_title"
@@ -64,6 +66,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_16"
+                android:gravity="center_horizontal"
                 android:maxLines="3" />
 
             <TextView
@@ -71,7 +74,8 @@
                 style="@style/TextAppearance.ZL.BodySecondary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_4" />
+                android:layout_marginTop="@dimen/space_4"
+                android:gravity="center_horizontal" />
 
             <ProgressBar
                 android:id="@+id/pb_detail"
@@ -109,12 +113,21 @@
                     android:textAllCaps="false" />
             </LinearLayout>
 
+            <!-- 结构化元数据胶囊（格式 / 大小 / 年份 / 语言 / 可复制 ISBN） -->
+            <com.zlib.clone.ui.FlowLayout
+                android:id="@+id/fl_detail_meta_chips"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_16"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/tv_detail_meta"
                 style="@style/TextAppearance.ZL.Caption"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_8" />
+                android:layout_marginTop="@dimen/space_8"
+                android:visibility="gone" />
 
             <View
                 android:layout_width="match_parent"
@@ -136,48 +149,91 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_8"
-                android:lineSpacingExtra="4dp" />
+                android:ellipsize="end"
+                android:lineSpacingExtra="4dp"
+                android:maxLines="6" />
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <TextView
+                android:id="@+id/tv_detail_desc_toggle"
+                style="@style/TextAppearance.ZL.Caption"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_24"
-                android:orientation="horizontal">
+                android:layout_marginTop="@dimen/space_4"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:gravity="center_vertical"
+                android:minHeight="@dimen/touch_min"
+                android:paddingEnd="@dimen/space_12"
+                android:text="@string/detail_desc_expand"
+                android:textColor="@color/primary"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+    </ScrollView>
 
-                <TextView
-                    android:id="@+id/btn_detail_save"
-                    style="@style/Widget.ZL.GhostButton"
-                    android:layout_width="0dp"
-                    android:layout_height="@dimen/touch_min"
-                    android:layout_weight="1"
-                    android:text="@string/save_book" />
+    <!-- 底部固定操作栏：始终首屏可见，不随长简介滚出屏幕 -->
+    <LinearLayout
+        android:id="@+id/ll_detail_bottom_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/card"
+        android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/btn_detail_download"
-                    style="@style/Widget.ZL.PrimaryButton"
-                    android:layout_width="0dp"
-                    android:layout_height="@dimen/touch_min"
-                    android:layout_marginStart="@dimen/space_12"
-                    android:layout_weight="1"
-                    android:text="@string/download" />
-            </LinearLayout>
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider" />
+
+        <TextView
+            android:id="@+id/tv_detail_read_reason"
+            style="@style/TextAppearance.ZL.Caption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:paddingStart="@dimen/screen_margin"
+            android:paddingTop="@dimen/space_8"
+            android:paddingEnd="@dimen/screen_margin"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/space_16"
+            android:paddingTop="@dimen/space_12"
+            android:paddingEnd="@dimen/space_16"
+            android:paddingBottom="@dimen/space_12">
+
+            <TextView
+                android:id="@+id/btn_detail_save"
+                style="@style/Widget.ZL.GhostButton"
+                android:layout_width="0dp"
+                android:layout_height="@dimen/touch_min"
+                android:layout_weight="0.9"
+                android:paddingStart="@dimen/space_8"
+                android:paddingEnd="@dimen/space_8"
+                android:text="@string/save_book" />
 
             <TextView
                 android:id="@+id/btn_detail_read"
                 style="@style/Widget.ZL.PrimaryButton"
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="@dimen/touch_min"
-                android:layout_marginTop="@dimen/space_12"
+                android:layout_marginStart="@dimen/space_8"
+                android:layout_weight="1.1"
+                android:paddingStart="@dimen/space_8"
+                android:paddingEnd="@dimen/space_8"
                 android:text="@string/read_online" />
 
             <TextView
-                android:id="@+id/tv_detail_read_reason"
-                style="@style/TextAppearance.ZL.BodySecondary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_8"
-                android:accessibilityLiveRegion="polite"
-                android:visibility="gone" />
+                android:id="@+id/btn_detail_download"
+                style="@style/Widget.ZL.PrimaryButton"
+                android:layout_width="0dp"
+                android:layout_height="@dimen/touch_min"
+                android:layout_marginStart="@dimen/space_8"
+                android:layout_weight="1.1"
+                android:paddingStart="@dimen/space_8"
+                android:paddingEnd="@dimen/space_8"
+                android:text="@string/download" />
         </LinearLayout>
-    </ScrollView>
+    </LinearLayout>
 </LinearLayout>

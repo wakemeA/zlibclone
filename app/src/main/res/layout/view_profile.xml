@@ -3,7 +3,6 @@
     android:id="@+id/sv_profile_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/paper"
     android:fillViewport="true">
 
     <LinearLayout
@@ -193,6 +192,7 @@
                 style="@style/TextAppearance.ZL.Caption"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:gravity="center"
                 android:minWidth="@dimen/touch_min"
                 android:minHeight="@dimen/touch_min"
@@ -243,6 +243,7 @@
                     style="@style/TextAppearance.ZL.Caption"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:gravity="center"
                     android:minHeight="@dimen/touch_min"
                     android:minWidth="@dimen/touch_min"
@@ -387,6 +388,65 @@
 
                 <TextView
                     android:id="@+id/tv_setting_language_value"
+                    style="@style/TextAppearance.ZL.Caption"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/space_8"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/primary" />
+
+                <ImageView
+                    android:layout_width="@dimen/icon_action"
+                    android:layout_height="@dimen/icon_action"
+                    android:layout_marginStart="@dimen/space_4"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    android:tint="@color/ink_secondary" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="@dimen/screen_margin"
+                android:background="@color/divider" />
+
+            <LinearLayout
+                android:id="@+id/rl_setting_theme"
+                style="@style/Widget.ZL.SettingRow"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:minHeight="@dimen/touch_min"
+                android:paddingTop="@dimen/space_12"
+                android:paddingBottom="@dimen/space_12">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_setting_theme"
+                        style="@style/TextAppearance.ZL.Body"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/setting_theme" />
+
+                    <TextView
+                        android:id="@+id/tv_setting_theme_desc"
+                        style="@style/TextAppearance.ZL.Caption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_4"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/setting_theme_desc" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tv_setting_theme_value"
                     style="@style/TextAppearance.ZL.Caption"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"

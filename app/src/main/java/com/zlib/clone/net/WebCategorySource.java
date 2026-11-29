@@ -14,11 +14,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -44,7 +41,7 @@ import java.util.regex.Pattern;
 public final class WebCategorySource {
 
     /** 兜底网页域名：若当前 /eapi base 的网页版不可用，用它再试一次。 */
-    public static final String FALLBACK_BASE = "https://z-lib.gl/";
+    public static final String FALLBACK_BASE = "https://z-lib.gd/";
 
     private static final String UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) "
             + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
@@ -79,8 +76,14 @@ public final class WebCategorySource {
         public List<Category> roots = new ArrayList<Category>();
     }
 
-    private static final Map<String, Map<String, String>> COOKIE_JAR =
-            new HashMap<String, Map<String, String>>();
+    /** 动态匹配反爬混淆数组（含 'c_token'），避免硬编码单一混淆变量名。 */
+    private static final Pattern CHALLENGE_ARRAY_PATTERN = Pattern.compile(
+            "(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*\\[([^\\]]*['\"]c_token=?['\"][^\\]]*)\\]");
+    /** 兼容旧版未显式匹配到 c_token 字面量时的兜底变量名。 */
+    private static final Pattern LEGACY_CHALLENGE_ARRAY_PATTERN = Pattern.compile(
+            "(?:const|let|var)\\s+(a0_0x2a54)\\s*=\\s*\\[([^\\]]*)\\]");
+    private static final Pattern QUOTED_ELEMENT_PATTERN = Pattern.compile(
+            "'([^']*)'|\"([^\"]*)\"");
 
     private static final Pattern PARENT_PATTERN = Pattern.compile(
             "<h3\\s+class=\"category-name\"([^>]*)>\\s*<a\\s+href=\"([^\"]+)\"[^>]*>(.*?)</a>",
@@ -302,12 +305,13 @@ public final class WebCategorySource {
                     "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
             conn.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
             conn.setRequestProperty("Accept-Encoding", "identity");
-            String cookie = cookieHeader(target.getHost());
+            String host = CookieStore.hostOf(url);
+            String cookie = CookieStore.shared().cookieHeader(host);
             if (cookie.length() > 0) {
                 conn.setRequestProperty("Cookie", cookie);
             }
             int code = conn.getResponseCode();
-            storeCookies(target.getHost(), conn);
+            CookieStore.shared().storeFromConnection(host, conn);
             InputStream in = (code >= 400) ? conn.getErrorStream() : conn.getInputStream();
             String body = readAll(in);
             return new Response(code, body);
@@ -322,12 +326,15 @@ public final class WebCategorySource {
         }
     }
 
-    private static boolean isChallenge(String body) {
+    static boolean isChallenge(String body) {
         if (body == null) {
             return false;
         }
-        return body.contains("a0_0x2a54") || body.contains("Checking your browser")
-                || body.contains("Verifying your browser") || body.contains("DiamWall");
+        return body.contains("Checking your browser")
+                || body.contains("Verifying your browser")
+                || body.contains("DiamWall")
+                || CHALLENGE_ARRAY_PATTERN.matcher(body).find()
+                || LEGACY_CHALLENGE_ARRAY_PATTERN.matcher(body).find();
     }
 
     /**
@@ -342,24 +349,30 @@ public final class WebCategorySource {
      * document.cookie = 'c_time=' + 页面耗时秒
      * </pre>
      */
-    private static void solveChallenge(String html, String host) throws IOException {
+    static void solveChallenge(String html, String host) throws IOException {
         if (html == null) {
             throw new SourceException(ERROR_CHALLENGE, 503, "缺少访问验证页面内容");
         }
-        Matcher arrayMatcher = Pattern.compile("const a0_0x2a54=\\[([^\\]]*)\\]").matcher(html);
+        Matcher arrayMatcher = CHALLENGE_ARRAY_PATTERN.matcher(html);
         if (!arrayMatcher.find()) {
-            throw new SourceException(ERROR_CHALLENGE, 503, "无法识别访问验证参数（a0_0x2a54）");
+            arrayMatcher = LEGACY_CHALLENGE_ARRAY_PATTERN.matcher(html);
+            if (!arrayMatcher.find()) {
+                throw new SourceException(ERROR_CHALLENGE, 503, "无法识别访问验证参数");
+            }
         }
+        String varName = arrayMatcher.group(1);
         List<String> array = new ArrayList<String>();
-        Matcher quoted = Pattern.compile("'([^']*)'").matcher(arrayMatcher.group(1));
+        Matcher quoted = QUOTED_ELEMENT_PATTERN.matcher(arrayMatcher.group(2));
         while (quoted.find()) {
-            array.add(quoted.group(1));
+            String item = quoted.group(1) != null ? quoted.group(1) : quoted.group(2);
+            array.add(item);
         }
         if (array.size() < 3) {
             throw new SourceException(ERROR_CHALLENGE, 503, "访问验证参数不完整");
         }
         int rotate = 0;
-        Matcher rotateMatcher = Pattern.compile("a0_0x2a54,0x([0-9a-fA-F]+)").matcher(html);
+        Matcher rotateMatcher = Pattern.compile(
+                Pattern.quote(varName) + "\\s*,\\s*0x([0-9a-fA-F]+)").matcher(html);
         if (rotateMatcher.find()) {
             try {
                 rotate = Integer.parseInt(rotateMatcher.group(1), 16) % array.size();
@@ -382,9 +395,9 @@ public final class WebCategorySource {
             throw new SourceException(ERROR_CHALLENGE, 503, "无法识别访问验证字节位置");
         }
         int solution = solveProofOfWork(constant, index);
-        putCookie(host, cookieName, constant + solution);
+        CookieStore.shared().put(host, cookieName, constant + solution);
         // 与浏览器一致：c_time 是解挑战耗时（秒）；服务端只做宽松校验。
-        putCookie(host, "c_time", String.format(Locale.US, "%.3f",
+        CookieStore.shared().put(host, "c_time", String.format(Locale.US, "%.3f",
                 Math.max(1, solution % 3) * 0.25));
     }
 
@@ -407,74 +420,6 @@ public final class WebCategorySource {
             }
         }
         throw new SourceException(ERROR_CHALLENGE, 503, "访问验证计算失败（超出上限）");
-    }
-
-    private static String cookieHeader(String host) {
-        StringBuilder sb = new StringBuilder();
-        synchronized (COOKIE_JAR) {
-            Map<String, String> jar = COOKIE_JAR.get(host);
-            if (jar != null) {
-                for (Map.Entry<String, String> entry : jar.entrySet()) {
-                    if (entry.getKey() == null || entry.getValue() == null) {
-                        continue;
-                    }
-                    if (sb.length() > 0) {
-                        sb.append("; ");
-                    }
-                    sb.append(entry.getKey()).append('=').append(entry.getValue());
-                }
-            }
-        }
-        return sb.toString();
-    }
-
-    private static void putCookie(String host, String name, String value) {
-        if (host == null || host.length() == 0 || name == null || name.length() == 0) {
-            return;
-        }
-        synchronized (COOKIE_JAR) {
-            Map<String, String> jar = COOKIE_JAR.get(host);
-            if (jar == null) {
-                jar = new LinkedHashMap<String, String>();
-                COOKIE_JAR.put(host, jar);
-            }
-            jar.put(name, value);
-        }
-    }
-
-    private static void storeCookies(String host, HttpURLConnection conn) {
-        if (conn == null) {
-            return;
-        }
-        try {
-            Map<String, List<String>> fields = conn.getHeaderFields();
-            if (fields == null) {
-                return;
-            }
-            for (Map.Entry<String, List<String>> entry : fields.entrySet()) {
-                if (entry.getKey() == null || !"set-cookie".equalsIgnoreCase(entry.getKey())) {
-                    continue;
-                }
-                List<String> values = entry.getValue();
-                if (values == null) {
-                    continue;
-                }
-                for (String value : values) {
-                    if (value == null) {
-                        continue;
-                    }
-                    int semi = value.indexOf(';');
-                    String pair = (semi >= 0 ? value.substring(0, semi) : value).trim();
-                    int eq = pair.indexOf('=');
-                    if (eq <= 0) {
-                        continue;
-                    }
-                    putCookie(host, pair.substring(0, eq).trim(), pair.substring(eq + 1).trim());
-                }
-            }
-        } catch (Throwable ignored) {
-            // Cookie 解析失败不影响主流程。
-        }
     }
 
     // =====================================================================
@@ -851,15 +796,10 @@ public final class WebCategorySource {
     }
 
     private static String hostOf(String url) {
-        try {
-            String host = new URL(url).getHost();
-            return host == null ? "" : host.toLowerCase(Locale.US);
-        } catch (Throwable ignored) {
-            return "";
-        }
+        return CookieStore.hostOf(url);
     }
 
-    private static List<String> candidateBases() {
+    static List<String> candidateBases() {
         List<String> bases = new ArrayList<String>();
         try {
             String base = Api.get().base();
@@ -869,10 +809,24 @@ public final class WebCategorySource {
         } catch (Throwable ignored) {
             // Api 不可用时使用兜底域名。
         }
-        if (bases.isEmpty() || !sameHost(bases.get(0), FALLBACK_BASE)) {
+        if (bases.isEmpty()) {
+            bases.add(normalizeBase(FALLBACK_BASE));
+        } else if (!isLoopbackBase(bases.get(0)) && !sameHost(bases.get(0), FALLBACK_BASE)) {
             bases.add(normalizeBase(FALLBACK_BASE));
         }
         return bases;
+    }
+
+    private static boolean isLoopbackBase(String base) {
+        String host = hostOf(base);
+        if (host.startsWith("[") && host.endsWith("]")) {
+            host = host.substring(1, host.length() - 1);
+        }
+        return "127.0.0.1".equals(host)
+                || "localhost".equals(host)
+                || "10.0.2.2".equals(host)
+                || "::1".equals(host)
+                || "0:0:0:0:0:0:0:1".equals(host);
     }
 
     private static boolean sameHost(String left, String right) {

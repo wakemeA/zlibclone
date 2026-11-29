@@ -4,7 +4,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/paper"
-    android:fillViewport="true">
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
 
     <LinearLayout
         android:id="@+id/ll_login_form"
@@ -46,12 +47,16 @@
                 android:id="@+id/et_login_email"
                 android:layout_width="match_parent"
                 android:layout_height="@dimen/touch_min"
+                android:layout_marginTop="@dimen/space_4"
                 android:background="@drawable/bg_search"
                 android:hint="@string/email"
+                android:imeOptions="actionNext"
                 android:inputType="textEmailAddress"
                 android:paddingStart="@dimen/space_12"
                 android:paddingEnd="@dimen/space_12"
                 android:singleLine="true"
+                android:textColor="@color/ink"
+                android:textColorHint="@color/ink_secondary"
                 android:textSize="15sp" />
 
             <TextView
@@ -61,17 +66,38 @@
                 android:layout_marginTop="@dimen/space_16"
                 android:text="@string/password" />
 
-            <EditText
-                android:id="@+id/et_login_password"
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="@dimen/touch_min"
-                android:background="@drawable/bg_search"
-                android:hint="@string/password"
-                android:inputType="textPassword"
-                android:paddingStart="@dimen/space_12"
-                android:paddingEnd="@dimen/space_12"
-                android:singleLine="true"
-                android:textSize="15sp" />
+                android:layout_marginTop="@dimen/space_4">
+
+                <EditText
+                    android:id="@+id/et_login_password"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_search"
+                    android:hint="@string/password"
+                    android:imeOptions="actionDone"
+                    android:inputType="textPassword"
+                    android:paddingStart="@dimen/space_12"
+                    android:paddingEnd="@dimen/touch_min"
+                    android:singleLine="true"
+                    android:textColor="@color/ink"
+                    android:textColorHint="@color/ink_secondary"
+                    android:textSize="15sp" />
+
+                <ImageButton
+                    android:id="@+id/btn_login_toggle_password"
+                    android:layout_width="@dimen/touch_min"
+                    android:layout_height="@dimen/touch_min"
+                    android:layout_gravity="end|center_vertical"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/password_toggle_show"
+                    android:padding="@dimen/space_12"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_eye"
+                    android:tint="@color/ink_secondary" />
+            </FrameLayout>
         </LinearLayout>
 
         <TextView
@@ -88,10 +114,13 @@
             android:layout_marginTop="@dimen/space_8"
             android:background="@drawable/bg_search"
             android:hint="@string/splash_server_hint"
+            android:imeOptions="actionDone"
             android:inputType="textUri"
             android:paddingStart="@dimen/space_12"
             android:paddingEnd="@dimen/space_12"
             android:singleLine="true"
+            android:textColor="@color/ink"
+            android:textColorHint="@color/ink_secondary"
             android:textSize="14sp" />
 
         <TextView

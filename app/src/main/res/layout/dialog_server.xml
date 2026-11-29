@@ -17,6 +17,8 @@
         android:paddingStart="@dimen/space_12"
         android:paddingEnd="@dimen/space_12"
         android:singleLine="true"
+        android:textColor="@color/ink"
+        android:textColorHint="@color/ink_secondary"
         android:textSize="15sp" />
 
     <TextView
@@ -28,4 +30,49 @@
         android:text="@string/dialog_server_invalid"
         android:textColor="@color/danger"
         android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/ll_dialog_server_probing"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_12"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <ProgressBar
+            style="?android:attr/progressBarStyleSmall"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            style="@style/TextAppearance.ZL.Caption"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_8"
+            android:text="@string/dialog_server_probing" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tv_dialog_server_mirrors_hint"
+        style="@style/TextAppearance.ZL.Caption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_12"
+        android:text="@string/dialog_server_mirrors_hint" />
+
+    <HorizontalScrollView
+        android:id="@+id/hsv_dialog_server_mirrors"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_4"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/ll_dialog_server_mirrors"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
 </LinearLayout>

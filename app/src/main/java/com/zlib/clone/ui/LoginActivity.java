@@ -1,11 +1,16 @@
 package com.zlib.clone.ui;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.method.HideReturnsTransformationMethod;
+import android.text.method.PasswordTransformationMethod;
+import android.view.KeyEvent;
 import android.view.View;
-import android.widget.Button;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -22,12 +27,19 @@ public class LoginActivity extends Activity {
 
     private EditText emailInput;
     private EditText passwordInput;
+    private ImageButton passwordToggle;
     private EditText serverInput;
     private View loginButton;
     private ProgressBar progressBar;
     private TextView errorView;
 
     private boolean submitting = false;
+    private boolean passwordVisible = false;
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(Ui.wrapThemeContext(newBase));
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -37,18 +49,64 @@ public class LoginActivity extends Activity {
 
         emailInput = (EditText) findViewById(R.id.et_login_email);
         passwordInput = (EditText) findViewById(R.id.et_login_password);
+        passwordToggle = (ImageButton) findViewById(R.id.btn_login_toggle_password);
         serverInput = (EditText) findViewById(R.id.et_login_server);
         loginButton = findViewById(R.id.btn_login);
         progressBar = (ProgressBar) findViewById(R.id.pb_login);
         errorView = (TextView) findViewById(R.id.tv_login_error);
 
         serverInput.setText(safeHost());
+        if (passwordToggle != null) {
+            passwordToggle.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    togglePasswordVisibility();
+                }
+            });
+        }
+        TextView.OnEditorActionListener submitOnDone = new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_DONE
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                    login();
+                    return true;
+                }
+                return false;
+            }
+        };
+        if (passwordInput != null) {
+            passwordInput.setOnEditorActionListener(submitOnDone);
+        }
+        if (serverInput != null) {
+            serverInput.setOnEditorActionListener(submitOnDone);
+        }
         loginButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 login();
             }
         });
+    }
+
+    private void togglePasswordVisibility() {
+        if (passwordInput == null) {
+            return;
+        }
+        int selection = passwordInput.getSelectionEnd();
+        passwordVisible = !passwordVisible;
+        passwordInput.setTransformationMethod(passwordVisible
+                ? HideReturnsTransformationMethod.getInstance()
+                : PasswordTransformationMethod.getInstance());
+        if (selection >= 0) {
+            passwordInput.setSelection(Math.min(selection, passwordInput.length()));
+        }
+        if (passwordToggle != null) {
+            passwordToggle.setImageResource(passwordVisible ? R.drawable.ic_eye_off : R.drawable.ic_eye);
+            passwordToggle.setContentDescription(getString(
+                    passwordVisible ? R.string.password_toggle_hide : R.string.password_toggle_show));
+        }
     }
 
     private void login() {

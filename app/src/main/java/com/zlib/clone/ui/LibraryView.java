@@ -3,9 +3,11 @@ package com.zlib.clone.ui;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.AttributeSet;
+import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -22,6 +24,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.zlib.clone.R;
+import com.zlib.clone.data.Prefs;
 import com.zlib.clone.data.Task;
 import com.zlib.clone.model.Book;
 import com.zlib.clone.model.Page;
@@ -50,18 +53,32 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
     private static final int RANK_CATEGORIES = 1;
     private static final int RANK_LIKED = 2;
 
-    /** 宽度达到该 dp 时网格用 3 列，否则 2 列。 */
+    private static final String STATE_RANK_MODE = "library_rank_mode";
+    private static final String STATE_SEARCH_MODE = "library_search_mode";
+    private static final String STATE_QUERY = "library_query";
+
+    /** 宽度达到 600dp 用 3 列，达到 840dp 用 4 列，其余 2 列。 */
     private static final int WIDE_SCREEN_DP = 600;
+    private static final int XLARGE_SCREEN_DP = 840;
     private static final int COLUMNS_PHONE = 2;
     private static final int COLUMNS_WIDE = 3;
+    private static final int COLUMNS_XLARGE = 4;
     /** 分页触底阈值：最后可见项 + 4 >= 总数时加载下一页。 */
     private static final int PAGINATION_THRESHOLD = 4;
 
+    private View libraryHeader;
     private TextView libraryTitle;
+    private View refreshButton;
     private LinearLayout searchBox;
     private EditText searchInput;
     private ImageButton clearButton;
     private TextView submitButton;
+    private View searchHistoryCard;
+    private FlowLayout historyChips;
+    private View historyClearButton;
+    private View searchBar;
+    private View searchBackButton;
+    private TextView searchSummary;
     private LinearLayout segmentsBar;
     private TextView segPopular;
     private TextView segCategories;
@@ -108,14 +125,7 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
     private int rankScrollTop = 0;
 
     /** 进入搜索前的榜单快照：清空搜索时原样恢复，不重新请求。 */
-    private int savedRankMode = -1;
-    private List<Book> savedRankItems = new ArrayList<Book>();
-    private int savedRankScroll = 0;
-    private int savedRankPage = 0;
-    private boolean savedRankHasMore = true;
-    private boolean savedRankLoaded = false;
-    private boolean savedRankError = false;
-    private String savedRankErrorText = "";
+    private RankSnapshot savedRankSnapshot;
 
     public LibraryView(Context context) {
         super(context);
@@ -134,11 +144,19 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
     private void init(Context context) {
         LayoutInflater.from(context).inflate(R.layout.view_library, this, true);
 
+        libraryHeader = findViewById(R.id.ll_library_header);
         libraryTitle = (TextView) findViewById(R.id.tv_library_title);
+        refreshButton = findViewById(R.id.btn_library_refresh);
         searchBox = (LinearLayout) findViewById(R.id.ll_library_search_box);
         searchInput = (EditText) findViewById(R.id.et_library_search);
         clearButton = (ImageButton) findViewById(R.id.btn_library_clear);
         submitButton = (TextView) findViewById(R.id.btn_library_search);
+        searchHistoryCard = findViewById(R.id.ll_library_search_history);
+        historyChips = (FlowLayout) findViewById(R.id.fl_library_history_chips);
+        historyClearButton = findViewById(R.id.btn_library_history_clear);
+        searchBar = findViewById(R.id.ll_library_search_bar);
+        searchBackButton = findViewById(R.id.btn_library_search_back);
+        searchSummary = (TextView) findViewById(R.id.tv_library_search_summary);
         segmentsBar = (LinearLayout) findViewById(R.id.ll_library_segments);
         segPopular = (TextView) findViewById(R.id.tv_seg_popular);
         segCategories = (TextView) findViewById(R.id.tv_seg_categories);
@@ -166,6 +184,7 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
             Ui.display(categoryView, false);
         }
         int columns = resolveColumns(context);
+        configureSkeletonColumns(columns);
         if (grid != null) {
             grid.setNumColumns(columns);
             grid.setAdapter(adapter);
@@ -178,7 +197,11 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
             grid.setOnScrollListener(new AbsListView.OnScrollListener() {
                 @Override
                 public void onScrollStateChanged(AbsListView view, int scrollState) {
-                    // 不需要处理滚动状态。
+                    boolean fling = (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_FLING);
+                    ImageLoader.get().setPaused(fling);
+                    if (!fling && adapter != null) {
+                        adapter.notifyDataSetChanged();
+                    }
                 }
 
                 @Override
@@ -194,6 +217,31 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
             });
         }
 
+        if (refreshButton != null) {
+            refreshButton.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    refreshCurrent();
+                }
+            });
+        }
+        if (searchBackButton != null) {
+            searchBackButton.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    clearSearch();
+                }
+            });
+        }
+        if (historyClearButton != null) {
+            historyClearButton.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Prefs.clearSearchHistory();
+                    updateSearchHistoryVisibility();
+                }
+            });
+        }
         if (submitButton != null) {
             submitButton.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -267,6 +315,13 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
                 @Override
                 public void afterTextChanged(Editable s) {
                     updateClearButton();
+                    updateSearchHistoryVisibility();
+                }
+            });
+            searchInput.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                @Override
+                public void onFocusChange(View v, boolean hasFocus) {
+                    updateSearchHistoryVisibility();
                 }
             });
         }
@@ -296,16 +351,65 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
         updateClearButton();
     }
 
-    /** 宽屏（>=600dp）用 3 列，手机 2 列。 */
+    /** 宽屏（>=600dp）用 3 列，超宽屏（>=840dp）用 4 列，手机 2 列。 */
     private static int resolveColumns(Context context) {
         if (context == null) {
             return COLUMNS_PHONE;
         }
         Configuration configuration = context.getResources().getConfiguration();
-        if (configuration != null && configuration.screenWidthDp >= WIDE_SCREEN_DP) {
-            return COLUMNS_WIDE;
+        if (configuration != null) {
+            if (configuration.screenWidthDp >= XLARGE_SCREEN_DP) {
+                return COLUMNS_XLARGE;
+            }
+            if (configuration.screenWidthDp >= WIDE_SCREEN_DP) {
+                return COLUMNS_WIDE;
+            }
         }
         return COLUMNS_PHONE;
+    }
+
+    private void configureSkeletonColumns(int columns) {
+        Ui.display(findViewById(R.id.v_lib_sk_r1_c3), columns >= 3);
+        Ui.display(findViewById(R.id.v_lib_sk_r2_c3), columns >= 3);
+        Ui.display(findViewById(R.id.v_lib_sk_r1_c4), columns >= 4);
+        Ui.display(findViewById(R.id.v_lib_sk_r2_c4), columns >= 4);
+    }
+
+    /** 再次点击「书库」底栏时平滑回顶。 */
+    public void scrollToTop() {
+        if (!searchMode && rankMode == RANK_CATEGORIES) {
+            if (categoryView != null) {
+                categoryView.scrollToTop();
+            }
+            return;
+        }
+        if (grid == null || adapter == null || adapter.getCount() == 0) {
+            return;
+        }
+        if (grid.getFirstVisiblePosition() > 12) {
+            grid.setSelection(12);
+        }
+        grid.smoothScrollToPosition(0);
+    }
+
+    /** 标题栏手动刷新当前视图（榜单 / 搜索 / 分类）。 */
+    public void refreshCurrent() {
+        if (!searchMode && rankMode == RANK_CATEGORIES) {
+            if (categoryView != null) {
+                categoryView.refreshCurrent();
+            }
+            return;
+        }
+        if (!loading) {
+            loadPage(1, true);
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        Ui.setSkeletonPulse(skeleton, false);
+        Ui.setRefreshSpin(refreshButton, false);
+        super.onDetachedFromWindow();
     }
 
     // =====================================================================
@@ -338,6 +442,102 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
         return false;
     }
 
+    /** 服务器地址变更时清理旧站点缓存与在途请求；若当前可见则立即重载。 */
+    public void onServerChanged() {
+        requestToken++;
+        loading = false;
+        Ui.display(loadingMore, false);
+        cachedRankMode = -1;
+        rankLoaded = false;
+        rankError = false;
+        rankScrollMode = -1;
+        rankScrollIndex = 0;
+        rankScrollTop = 0;
+        page = 0;
+        hasMore = true;
+        clearSavedSnapshot();
+        if (adapter != null) {
+            adapter.clear();
+        }
+        started = false;
+        if (categoryView != null) {
+            categoryView.onServerChanged();
+        }
+        if (getVisibility() == View.VISIBLE) {
+            onShown();
+        }
+    }
+
+    /** 内容语言变更时清理榜单缓存；若当前可见且不在分类分段则立即重载。 */
+    public void onLanguageChanged() {
+        cachedRankMode = -1;
+        rankLoaded = false;
+        rankError = false;
+        clearSavedSnapshot();
+        if (searchMode || rankMode != RANK_CATEGORIES) {
+            requestToken++;
+            loading = false;
+            Ui.display(loadingMore, false);
+            if (getVisibility() == View.VISIBLE) {
+                started = true;
+                loadPage(1, true);
+            } else {
+                started = false;
+            }
+        }
+    }
+
+    /** 保存配置变更前的分段、搜索状态与分类导航状态。 */
+    public void saveState(Bundle outState) {
+        if (outState == null) {
+            return;
+        }
+        outState.putInt(STATE_RANK_MODE, rankMode);
+        outState.putBoolean(STATE_SEARCH_MODE, searchMode);
+        String currentQuery = query;
+        if (!searchMode && searchInput != null && searchInput.getText() != null) {
+            currentQuery = searchInput.getText().toString();
+        }
+        outState.putString(STATE_QUERY, currentQuery == null ? "" : currentQuery);
+        if (categoryView != null) {
+            categoryView.saveState(outState);
+        }
+    }
+
+    /** 恢复配置变更前的分段、搜索状态与分类导航状态（由 MainActivity 在 selectTab 前调用）。 */
+    public void restoreState(Bundle state) {
+        if (state == null) {
+            return;
+        }
+        int restoredRank = state.getInt(STATE_RANK_MODE, RANK_POPULAR);
+        if (restoredRank != RANK_POPULAR
+                && restoredRank != RANK_CATEGORIES
+                && restoredRank != RANK_LIKED) {
+            restoredRank = RANK_POPULAR;
+        }
+        rankMode = restoredRank;
+        String restoredQuery = state.getString(STATE_QUERY, "");
+        if (restoredQuery == null) {
+            restoredQuery = "";
+        }
+        boolean restoredSearch = state.getBoolean(STATE_SEARCH_MODE, false)
+                && restoredQuery.trim().length() > 0;
+        searchMode = restoredSearch;
+        query = restoredSearch ? restoredQuery.trim() : "";
+        if (searchInput != null) {
+            searchInput.setText(restoredQuery);
+            if (restoredQuery.length() > 0) {
+                searchInput.setSelection(restoredQuery.length());
+            }
+        }
+        if (categoryView != null) {
+            categoryView.restoreState(state);
+        }
+        updateSegmentsVisibility();
+        updateSegments();
+        updateClearButton();
+    }
+
     // =====================================================================
     // 搜索
     // =====================================================================
@@ -360,9 +560,15 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
         searchMode = true;
         query = text;
         started = true;
+        Prefs.addSearchHistory(text);
+        if (searchInput != null) {
+            searchInput.clearFocus();
+        }
         setChromeCompact(false);
         updateSegmentsVisibility();
         updateSegments();
+        updateSearchSummary(-1);
+        updateSearchHistoryVisibility();
         hideKeyboard();
         loadPage(1, true);
     }
@@ -399,57 +605,53 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
         }
         updateClearButton();
 
-        int restoreMode = savedRankMode;
-        List<Book> restoreItems = savedRankItems;
-        int restoreScroll = savedRankScroll;
-        int restorePage = savedRankPage;
-        boolean restoreHasMore = savedRankHasMore;
-        boolean restoreLoaded = savedRankLoaded;
-        boolean restoreError = savedRankError;
-        String restoreErrorText = savedRankErrorText;
+        RankSnapshot snapshot = savedRankSnapshot;
         clearSavedSnapshot();
 
+        int restoreMode = (snapshot == null) ? rankMode : snapshot.mode;
         if (restoreMode >= 0) {
             rankMode = restoreMode;
         }
         updateSegmentsVisibility();
         updateSegments();
 
-        if (restoreMode == RANK_CATEGORIES) {
+        if (rankMode == RANK_CATEGORIES) {
             // 进搜索前在「分类」：恢复分类视图本身的层级/滚动状态，不发分类请求也不显示榜单网格。
-            if (adapter != null) {
-                adapter.setItems(restoreItems);
+            if (snapshot != null) {
+                if (adapter != null) {
+                    adapter.setItems(snapshot.items);
+                }
+                page = snapshot.page;
+                hasMore = snapshot.hasMore;
+                rankLoaded = snapshot.loaded;
+                rankError = snapshot.error;
             }
-            page = restorePage;
-            hasMore = restoreHasMore;
-            rankLoaded = restoreLoaded;
-            rankError = restoreError;
             showCategoriesMode();
             return;
         }
 
-        if (!restoreLoaded) {
+        if (snapshot == null || !snapshot.loaded) {
             // 进搜索前榜单还没成功加载过（例如首屏还在加载），没有数据可恢复，重新请求。
             loadPage(1, true);
             return;
         }
 
         if (adapter != null) {
-            adapter.setItems(restoreItems);
+            adapter.setItems(snapshot.items);
         }
-        page = restorePage;
-        hasMore = restoreHasMore;
+        page = snapshot.page;
+        hasMore = snapshot.hasMore;
         rankLoaded = true;
-        rankError = restoreError;
-        if (restoreError) {
-            showErrorState(restoreErrorText);
+        rankError = snapshot.error;
+        if (snapshot.error) {
+            showErrorState(snapshot.errorText);
         } else if (adapter == null || adapter.getCount() == 0) {
             showRankEmptyState();
         } else {
             showContentState();
         }
 
-        final int scrollTo = restoreScroll;
+        final int scrollTo = snapshot.scroll;
         if (grid != null) {
             grid.post(new Runnable() {
                 @Override
@@ -463,25 +665,15 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
     }
 
     private void saveRankSnapshot() {
-        savedRankMode = rankMode;
-        savedRankItems = (adapter == null) ? new ArrayList<Book>() : adapter.getItems();
-        savedRankScroll = (grid == null) ? 0 : grid.getFirstVisiblePosition();
-        savedRankPage = page;
-        savedRankHasMore = hasMore;
-        savedRankLoaded = rankLoaded;
-        savedRankError = rankError;
-        savedRankErrorText = (errorDesc == null) ? "" : errorDesc.getText().toString();
+        List<Book> items = (adapter == null) ? new ArrayList<Book>() : adapter.getItems();
+        int scroll = (grid == null) ? 0 : grid.getFirstVisiblePosition();
+        String errorText = (errorDesc == null) ? "" : errorDesc.getText().toString();
+        savedRankSnapshot = new RankSnapshot(rankMode, items, scroll, page,
+                hasMore, rankLoaded, rankError, errorText);
     }
 
     private void clearSavedSnapshot() {
-        savedRankMode = -1;
-        savedRankItems = new ArrayList<Book>();
-        savedRankScroll = 0;
-        savedRankPage = 0;
-        savedRankHasMore = true;
-        savedRankLoaded = false;
-        savedRankError = false;
-        savedRankErrorText = "";
+        savedRankSnapshot = null;
     }
 
     // =====================================================================
@@ -572,6 +764,80 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
 
     private void updateSegmentsVisibility() {
         Ui.display(segmentsBar, !searchMode);
+        Ui.display(searchBar, searchMode);
+        if (searchMode) {
+            updateSearchSummary(-1);
+        }
+        updateSearchHistoryVisibility();
+    }
+
+    private void updateSearchSummary(int totalItems) {
+        if (searchSummary == null) {
+            return;
+        }
+        if (!searchMode || query == null || query.length() == 0) {
+            searchSummary.setText("");
+            return;
+        }
+        if (totalItems > 0) {
+            searchSummary.setText(getContext().getString(
+                    R.string.search_result_summary, query, Integer.valueOf(totalItems)));
+        } else {
+            searchSummary.setText(getContext().getString(R.string.search_result_summary_plain, query));
+        }
+    }
+
+    private void updateSearchHistoryVisibility() {
+        if (searchHistoryCard == null || historyChips == null) {
+            return;
+        }
+        boolean focused = searchInput != null && searchInput.hasFocus();
+        boolean emptyText = searchInput == null || searchInput.getText() == null
+                || searchInput.getText().toString().trim().length() == 0;
+        if (!focused || searchMode || chromeCompact || !emptyText) {
+            Ui.display(searchHistoryCard, false);
+            return;
+        }
+        List<String> history = Prefs.searchHistory();
+        if (history.isEmpty()) {
+            Ui.display(searchHistoryCard, false);
+            return;
+        }
+        historyChips.removeAllViews();
+        Context ctx = getContext();
+        int padH = Ui.dp(ctx, 12f);
+        int padV = Ui.dp(ctx, 6f);
+        for (int i = 0; i < history.size(); i++) {
+            final String term = history.get(i);
+            TextView chip = new TextView(ctx);
+            chip.setText(term);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            chip.setTextColor(Ui.color(ctx, R.color.ink));
+            chip.setBackgroundResource(R.drawable.bg_language_chip);
+            chip.setPadding(padH, padV, padH, padV);
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (searchInput != null) {
+                        searchInput.setText(term);
+                        searchInput.setSelection(term.length());
+                    }
+                    submitSearch();
+                }
+            });
+            chip.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    Prefs.removeSearchHistory(term);
+                    updateSearchHistoryVisibility();
+                    return true;
+                }
+            });
+            historyChips.addView(chip);
+        }
+        Ui.display(searchHistoryCard, true);
     }
 
     private void updateSegments() {
@@ -598,9 +864,10 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
             return;
         }
         chromeCompact = compact;
-        Ui.display(libraryTitle, !compact);
+        Ui.display(libraryHeader, !compact);
         Ui.display(searchBox, !compact);
         if (compact) {
+            Ui.display(searchHistoryCard, false);
             hideKeyboard();
         }
     }
@@ -671,7 +938,7 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
                 }
                 loading = false;
                 Activity activity = hostActivity();
-                if (activity != null && activity.isFinishing()) {
+                if (activity != null && (activity.isFinishing() || activity.isDestroyed())) {
                     return;
                 }
                 Ui.display(skeleton, false);
@@ -690,6 +957,9 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
                 }
 
                 if (searchRequest) {
+                    int total = value.totalItems > 0 ? value.totalItems
+                            : (adapter == null ? 0 : adapter.getCount());
+                    updateSearchSummary(total);
                     if (adapter == null || adapter.getCount() == 0) {
                         showSearchEmptyState();
                     } else {
@@ -714,7 +984,7 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
                 }
                 loading = false;
                 Activity activity = hostActivity();
-                if (activity != null && activity.isFinishing()) {
+                if (activity != null && (activity.isFinishing() || activity.isDestroyed())) {
                     return;
                 }
                 Ui.display(skeleton, false);
@@ -750,10 +1020,15 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
      * 先自动在其它内置镜像里挑一个可用的并切换，再重新加载；否则直接重试当前服务器。
      */
     private void retryWithFailover() {
+        if (loading) {
+            return;
+        }
         if (!lastFailureServerSide) {
             retryCurrent();
             return;
         }
+        final int token = ++requestToken;
+        loading = true;
         if (errorRetry != null) {
             errorRetry.setEnabled(false);
         }
@@ -768,6 +1043,12 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
         }, new Task.Ok<String>() {
             @Override
             public void ok(String base) {
+                Activity activity = hostActivity();
+                if (token != requestToken || activity == null
+                        || activity.isFinishing() || activity.isDestroyed()) {
+                    return;
+                }
+                loading = false;
                 if (errorRetry != null) {
                     errorRetry.setEnabled(true);
                 }
@@ -785,6 +1066,12 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
         }, new Task.Err() {
             @Override
             public void err(Exception e) {
+                Activity activity = hostActivity();
+                if (token != requestToken || activity == null
+                        || activity.isFinishing() || activity.isDestroyed()) {
+                    return;
+                }
+                loading = false;
                 if (errorRetry != null) {
                     errorRetry.setEnabled(true);
                 }
@@ -817,6 +1104,8 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
     private void showSkeletonState() {
         Ui.display(grid, false);
         Ui.display(skeleton, true);
+        Ui.setSkeletonPulse(skeleton, true);
+        Ui.setRefreshSpin(refreshButton, true);
         Ui.display(emptyState, false);
         Ui.display(errorState, false);
         Ui.display(loadingMore, false);
@@ -825,6 +1114,7 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
     private void showContentState() {
         Ui.display(grid, true);
         Ui.display(skeleton, false);
+        Ui.setRefreshSpin(refreshButton, false);
         Ui.display(emptyState, false);
         Ui.display(errorState, false);
         Ui.display(loadingMore, false);
@@ -845,6 +1135,7 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
         Ui.display(emptyState, true);
         Ui.display(errorState, false);
         Ui.display(skeleton, false);
+        Ui.setRefreshSpin(refreshButton, false);
         Ui.display(loadingMore, false);
     }
 
@@ -863,6 +1154,7 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
         Ui.display(emptyState, true);
         Ui.display(errorState, false);
         Ui.display(skeleton, false);
+        Ui.setRefreshSpin(refreshButton, false);
         Ui.display(loadingMore, false);
     }
 
@@ -880,10 +1172,12 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
         }
         if (errorRetry != null) {
             errorRetry.setText(R.string.action_retry);
+            errorRetry.setEnabled(true);
         }
         Ui.display(errorState, true);
         Ui.display(emptyState, false);
         Ui.display(skeleton, false);
+        Ui.setRefreshSpin(refreshButton, false);
         Ui.display(loadingMore, false);
     }
 
@@ -927,5 +1221,29 @@ public class LibraryView extends FrameLayout implements CategoryView.ChromeHost 
             return;
         }
         BookDetailActivity.open(activity, book);
+    }
+
+    /** 进入搜索前的榜单快照（不可变数据载体）。 */
+    private static final class RankSnapshot {
+        final int mode;
+        final List<Book> items;
+        final int scroll;
+        final int page;
+        final boolean hasMore;
+        final boolean loaded;
+        final boolean error;
+        final String errorText;
+
+        RankSnapshot(int mode, List<Book> items, int scroll, int page,
+                     boolean hasMore, boolean loaded, boolean error, String errorText) {
+            this.mode = mode;
+            this.items = (items == null) ? new ArrayList<Book>() : new ArrayList<Book>(items);
+            this.scroll = scroll;
+            this.page = page;
+            this.hasMore = hasMore;
+            this.loaded = loaded;
+            this.error = error;
+            this.errorText = errorText == null ? "" : errorText;
+        }
     }
 }

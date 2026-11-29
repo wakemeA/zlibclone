@@ -1,8 +1,9 @@
-# ZLibClone UI 改版契约（v1.0 → v1.1）
+# ZLibClone UI 设计契约（v1.1 初始契约，已同步至 v1.4 UI 优化版）
 
-> 风格：暖纸白 + 墨绿。所有颜色/间距/圆角/字号**只能引用已有资源**，禁止在 layout 里写死 `#RRGGBB`。
-> 只允许 framework API（`android.*`、`java.*`、`org.json.*`）；禁止 AndroidX / Material / 第三方库。Java 8 语法。
-> 项目无 Gradle，构建用 `tools/build.sh`（aapt2 + javac + d8 + apksigner）。**本会话 bash 不可用**，不要尝试编译，写完由 Lead 统一构建。
+> **文档说明**：本文原为 v1.0 → v1.1 UI 改版协作契约，§0 中的「文件归属」保留作为历史协作记录；§1–§3 已同步至最新 UI 优化实现（暖纸白 + 暖墨夜深色双主题、应用内三态主题切换、全局水波纹与分段底槽、圆角纸感弹窗、详情页固定吸底栏、搜索历史/状态栏、我的书籍本地直开闭环与阅读器最近书架）。
+> 风格：暖纸白 + 墨绿（浅色）/ 暖墨夜（深色 `values-night`）。所有颜色/间距/圆角/字号统一走资源 Token，禁止在 layout 与非矢量 drawable 里写死 `#RRGGBB`。
+> 只允许 framework API（`android.*`、`java.*`、`javax.net.ssl.*`、`org.json.*`）；禁止 AndroidX / Material / 第三方库。Java 8 语法。
+> 项目无 Gradle，构建用 `tools/build.sh`（Linux/WSL）或 `tools/build.ps1`（原生 Windows）（aapt2 + javac + d8 + zipalign + apksigner）。
 
 ## 0. 文件归属（只改自己的文件，避免冲突）
 
@@ -17,13 +18,13 @@
 
 ## 1. 设计 token（已创建，直接引用）
 
-颜色 `@color/*`：`paper`(页面底 #FAF8F3)、`card`(#FFFFFF)、`ink`(正文 #222822)、`ink_secondary`(辅助 #5F685F)、`primary`(#2F5D4D)、`primary_pressed`、`selected_bg`(#E8F0EA)、`divider`(#E6E2D8)、`danger`(#B3564A)、`skeleton`、`cover_placeholder`、`on_primary`、`transparent`。
+颜色 `@color/*`（已配套 `res/values-night/colors.xml` 暖墨夜深色板）：`paper`(浅 #FAF8F3 / 深 #141715)、`card`(浅 #FFFFFF / 深 #1E2320)、`ink`、`ink_secondary`、`primary`(浅 #2F5D4D / 深 #5CA38B)、`primary_pressed`、`selected_bg`、`divider`、`danger`、`skeleton`、`cover_placeholder`、`on_primary`、`transparent`、`surface_translucent`、`ripple_neutral`、`ripple_primary`。
 
-尺寸 `@dimen/*`：`space_4/8/12/16/20/24/32`、`screen_margin`(20dp)、`radius_card`(16dp)、`radius_control`(12dp)、`radius_chip`(8dp)、`touch_min`(48dp)、`nav_height`、`icon_nav`、`icon_action`、`cover_width_list`、`cover_height_list`。
+尺寸 `@dimen/*`（配套 `values-w600dp` / `values-w840dp` 自适应边距）：`space_4/8/12/16/20/24/32`、`screen_margin`(20/32/48dp)、`radius_card`(16dp)、`radius_control`(12dp)、`radius_chip`(8dp)、`touch_min`(48dp)、`nav_height`、`icon_nav`、`icon_action`、`cover_width_list`、`cover_height_list`。
 
-文字样式 `@style/TextAppearance.ZL.*`：`PageTitle`(26sp bold)、`Section`(16sp bold)、`Body`(15sp)、`BodySecondary`(14sp)、`Caption`(12sp)；按钮样式 `@style/Widget.ZL.PrimaryButton`、`Widget.ZL.GhostButton`、`Widget.ZL.Segment`（分段栏用，选中态靠 `View.setSelected(true)` + `bg_segment_selector` + `@color/segment_text`）、`Widget.ZL.SettingRow`。
+文字样式 `@style/TextAppearance.ZL.*`：`PageTitle`(26sp bold)、`Section`(16sp bold)、`Body`(15sp)、`BodySecondary`(14sp)、`Caption`(12sp)、`Breadcrumb`、`Chip`；主题样式 `AppTheme` 与全局圆角弹窗主题 `Theme.ZL.AlertDialog`；按钮样式 `@style/Widget.ZL.PrimaryButton`、`Widget.ZL.GhostButton`、`Widget.ZL.Segment`、`Widget.ZL.SettingRow`。
 
-可绘制 `@drawable/*`：`bg_card`、`bg_search`、`bg_primary_button`、`bg_ghost_button`、`bg_segment_selector`、`bg_skeleton`、`bg_cover_placeholder`、`bg_pill`、`bg_avatar`、`bg_nav_selected`、`bg_reader_exit`；图标 `ic_tab_*`、`ic_search`、`ic_clear`、`ic_more`、`ic_chevron_right`、`ic_book`、`ic_back`、`ic_refresh`、`ic_download`（线性，`ImageView` 用 `android:tint` 上色）。
+可绘制 `@drawable/*`：`bg_card`、`bg_card_clickable`、`bg_dialog`、`bg_search`（含聚焦高亮）、`bg_primary_button`、`bg_ghost_button`、`bg_segment_track`、`bg_segment_selector`、`bg_skeleton`、`bg_skeleton_card`、`bg_cover_placeholder`、`ic_cover_fallback`、`bg_pill`、`bg_avatar`、`bg_nav_item`、`bg_nav_selected`、`bg_reader_exit`；图标 `ic_tab_*`、`ic_search`、`ic_clear`、`ic_more`、`ic_chevron_right`、`ic_book`、`ic_back`、`ic_refresh`、`ic_download`、`ic_eye`、`ic_eye_off`。
 
 ## 2. 共享 Java API（Lead 已实现，直接调用）
 
@@ -39,26 +40,31 @@ String Ui.text(String v, String fallback);
 // com.zlib.clone.ui.MainActivity
 void switchToLibraryTab();               // 空态「去书库」用
 void setNavVisible(boolean);             // 阅读沉浸态用，页面不用调
+void notifyServerChanged();              // 切换服务器后广播：失效书库/分类/我的书籍缓存
+void notifyLanguageChanged();            // 切换内容语言后广播：失效书库榜单缓存
 
 // com.zlib.clone.ui.BookDetailActivity
 static void open(android.app.Activity from, com.zlib.clone.model.Book book);
 
-// com.zlib.clone.data.Prefs（只读：不要改）
+// com.zlib.clone.data.Prefs
 Prefs.isLoggedIn(); Prefs.userId(); Prefs.userKey(); Prefs.host(); Prefs.language();
+Prefs.dynamicHosts(); Prefs.setDynamicHosts(List<String>);
 
 // com.zlib.clone.data.Task  后台执行，回调主线程
-Task.run(Task.Job<T>, Task.Ok<T>, Task.Err);
+Task.run(Task.Job<T>, Task.Ok<T>, Task.Err);      // 4 守护线程快池（/eapi 与常规任务）
+Task.runSlow(Task.Job<T>, Task.Ok<T>, Task.Err);  // 2 守护线程慢池（网页分类抓取、PoW、BookMapper）
 
-// com.zlib.clone.net.Api（全部阻塞，必须包在 Task.run 里）
-Api.get().mostPopular(int page) / recentlyAdded(int page) / recommended(int page)
+// com.zlib.clone.net.Api（全部阻塞，必须包在 Task.run / Task.runSlow 里）
+Api.get().mostPopular(int page) / recommended(int page)
         / search(String query, int page)
         / saved(int page) / downloaded(int page)
         / book(int id,String hash) / formats(int id,String hash) / downloadInfo(int id,String hash)
         / save(int id) / unsave(int id) / deleteDownloaded(int id)
-        / profile() / headers() / absolute(String) / base()
+        / profile() / domains() / headers() / cookiesFor(String urlOrHost) / absolute(String) / base()
+// 注：recentlyAdded 已于 v1.3.0+ 移除（无生产调用）。
 // 列表返回 com.zlib.clone.model.Page<Book>：items / current / totalPages / totalItems / hasMore()
 // Book：id title author cover hash extension filesizeString year language description
-//       readOnlineUrl readOnlineAvailable isUserSavedBook dateDownload
+//       isbn termsHash webUrl readOnlineUrl readOnlineAvailable isUserSavedBook dateDownload
 // 401/403 抛 ApiException(httpCode=401/403)；其它错误 Ui.errorText(e) 可读。
 ```
 
@@ -77,7 +83,7 @@ LinearLayout ll_library_root（vertical，bg @color/paper，fitsSystemWindows=tr
 │   ├── ImageButton btn_library_clear（40dp，bg transparent，src ic_clear，tint ink_secondary，contentDescription @string/search_clear，默认 gone）
 │   └── TextView btn_library_search（"@string/search_submit"，minHeight 48dp，paddingH 8，textColor primary，textStyle bold，gravity center）
 ├── LinearLayout ll_library_segments（marginH 20，marginTop 16，height 36dp，orientation horizontal）
-│   ├── TextView tv_seg_popular / tv_seg_recent / tv_seg_liked（各 weight1，style Widget.ZL.Segment）
+│   ├── TextView tv_seg_popular / tv_seg_categories / tv_seg_liked（各 weight1，style Widget.ZL.Segment）
 ├── FrameLayout fl_library_content（weight1，marginTop 12）
 │   ├── GridView gv_library（numColumns 2，paddingH 20，paddingBottom 20，clipToPadding false，verticalSpacing/horizontalSpacing 12，scrollbars none）
 │   ├── LinearLayout ll_library_skeleton（gone；2 行×2 个 View，bg @drawable/bg_skeleton，高度 220dp/个，间距 12，marginH 20，marginTop 12）
@@ -95,16 +101,14 @@ LinearLayout ll_library_root（vertical，bg @color/paper，fitsSystemWindows=tr
 ```
 
 - `row_book_card.xml`：卡片（bg_card，radius_card，padding 8）+ `ImageView iv_card_cover`（宽 match，高由代码按列宽算 3:4，bg_cover_placeholder，scaleType centerCrop，contentDescription @string/cover_desc）+ `TextView tv_card_title`（Body，maxLines 2，ellipsize end，marginTop 8）+ `TextView tv_card_author`（Caption，maxLines 1）。
-- 分段栏三个 tag：**热门 / 分类 / 猜你喜欢**（v1.1.2 起「分类」替换原「最近上架」）。
+- 分段栏三个 tag：**热门 / 分类 / 猜你喜欢**（v1.1.2 起 `tv_seg_categories` 替换原 `tv_seg_recent`，`最近上架` 入口及其 `Api.recentlyAdded` 请求已移除）。
   - 热门 → `Api.mostPopular`；猜你喜欢 → `Api.recommended`；默认「热门」。
-  - 「分类」：书源没有内容分类字段/接口（列表/详情无 genre/category/subject；分类类端点均 404；
-    官方 App 也没有分类浏览；外部 OpenLibrary 按 ISBN 补全实测精确匹配率仅 10%，不可靠）。
-    按需求显示「当前书源暂未提供内容分类」+ 缺失字段/接口说明 +「去热门」；**不发起分类请求、不用语言/关键词/示例数据拼凑分类**。
-    `最近上架`入口及其请求已移除。
-- 搜索：提交（按钮或键盘 actionSearch）→ `Api.search(q, 1)`；搜索态下隐藏分段栏（`GONE`），清空（clear 按钮或 `handleBack()`）→ 恢复分段栏 + 恢复该榜单**原有列表与滚动位置**（把上次榜单数据与 `gv_library.getFirstVisiblePosition()` 存在字段里，不要重新请求）。
+  - 「分类」→ 挂载 `CategoryView`（`view_categories.xml`），接入 `WebCategorySource` 网页分类目录与 `BookMapper` 详情映射（v1.2.0 起取代 v1.1.4 的「暂未提供内容分类」降级页；v1.2.1 起支持 `ChromeHost` 紧凑顶栏、固定 48dp 双段面包屑、9 个预创建语言 Chip、`alpha=0.4f` 切语言过渡与 64 容量 `MAPPING_CACHE`；详见 `分类UI设计逻辑说明.md`）。
+- 搜索：提交（按钮或键盘 actionSearch）→ `Api.search(q, 1)`；搜索态下隐藏分段栏（`GONE`），清空（clear 按钮或 `handleBack()`）→ 恢复分段栏 + 从不可变快照 `RankSnapshot` 恢复该榜单**原有列表与滚动位置**（不重新请求）。
 - 分页：GridView `OnScrollListener`，最后可见项 + 4 >= total 且 `page.hasMore()` 且未在加载 → 加载下一页并 append。
-- 状态：首屏 `ll_library_skeleton`；成功后显示 grid；**空**（榜单无书）用 `ll_library_empty`（标题 @string/library_empty_title、说明 @string/library_empty_desc、按钮 @string/action_refresh 重新请求当前榜单）；**搜索无结果**用 `ll_library_empty`（标题 @string/search_empty_title、说明 @string/search_empty_desc、按钮 @string/search_no_result_action → 清空搜索）；**失败**用 `ll_library_error` + 重试。
-- **旧响应不得覆盖新结果**：字段 `int requestToken`，每次发起请求 `token = ++requestToken`，回调里 `if (token != requestToken) return;`；切榜/提交搜索/清空搜索都要递增。
+- 状态：首屏 `ll_library_skeleton`；成功后显示 grid；**空**（榜单无书）用 `ll_library_empty`（标题 @string/library_empty_title、说明 @string/library_empty_desc、按钮 @string/action_refresh 重新请求当前榜单）；**搜索无结果**用 `ll_library_empty`（标题 @string/search_empty_title、说明 @string/search_empty_desc、按钮 @string/search_no_result_action → 清空搜索）；**失败**用 `ll_library_error` + 重试（`retryWithFailover()` 带 `loading` 防重入、`requestToken` 与 `activity.isFinishing() || activity.isDestroyed()` 守卫）。
+- **旧响应不得覆盖新结果**：字段 `int requestToken`，每次发起请求 `token = ++requestToken`，回调里 `if (token != requestToken) return;`；切榜/提交搜索/清空搜索/故障切换都要递增。
+- **配置变更与跨 Tab 同步**：通过 `saveState(Bundle)` / `restoreState(Bundle)` 保存/恢复分段与搜索词；响应 `MainActivity.notifyServerChanged()` 与 `notifyLanguageChanged()` 失效榜单缓存。
 - 点击卡片 → `BookDetailActivity.open(activity, book)`。
 - 无网/401：`Ui.handleAuthError` 优先；失败时按错误态展示。
 - `public boolean handleBack()`：搜索态返回 true 并清空搜索；否则 false。
@@ -166,8 +170,8 @@ ScrollView sv_profile_root（bg paper，fillViewport）
 - 首屏骨架 `ll_account_skeleton`；刷新时**保留已加载内容**并在按钮上显示「刷新中…」（`btn_account_refresh.setEnabled(false)` / 文案切换，完成后恢复），失败用整卡错误态或 toast（首次失败用错误态 + 重试，已有内容时仅 toast + `@string/refresh_failed`）。
 - 未登录或 401：显示 `ll_account_logged_out`（`tv_account_not_logged_in` = `@string/account_not_logged_in`，说明 `account_not_logged_in_desc` 可选，`btn_account_login` → `LoginActivity`，`FLAG_ACTIVITY_NEW_TASK|CLEAR_TASK`），额度/设置区按未登录处理（额度显示 unknown，服务器/语言仍可改）。
 - 设置行 → `AlertDialog`：
-  - 服务器地址：`dialog_server.xml` 只含 `EditText et_dialog_server`（预填 `Prefs.host()`）+ 错误 `TextView tv_dialog_error`；保存时校验 `startsWith("http://")||startsWith("https://")`，不合法显示 `@string/dialog_server_invalid` 不关闭；合法则后台 `Api.get().probeHost(addr)`，成功 `Api.get().setBase(resolved)` + toast `@string/setting_saved` + 刷新账户/书库（调用 `((MainActivity) getContext())` 无此能力则只更新值），失败 toast `@string/refresh_failed` 并保持弹窗。
-  - 内容语言：`dialog_language.xml`（TextView 说明 + RadioGroup/ListView 选项 en/zh/ru/es/fr/de，当前值 `Prefs.language()` 选中）；确认后 `Api.get().setLanguage(lang)` + toast 已保存。
+  - 服务器地址：`dialog_server.xml` 只含 `EditText et_dialog_server`（预填 `Prefs.host()`）+ 错误 `TextView tv_dialog_error`；保存时校验 `startsWith("http://")||startsWith("https://")`，不合法显示 `@string/dialog_server_invalid` 不关闭；合法则后台 `Api.get().probeHost(addr)`，成功 `Api.get().setBase(resolved)` + toast `@string/setting_saved` + 刷新账户并调用 `((MainActivity) getContext()).notifyServerChanged()` 广播失效书库/分类/我的书籍缓存，失败 toast `@string/refresh_failed` 并保持弹窗。
+  - 内容语言：`dialog_language.xml`（TextView 说明 + RadioGroup/ListView 选项 en/zh/ru/es/fr/de，当前值 `Prefs.language()` 选中）；确认后 `Api.get().setLanguage(lang)` + 调用 `notifyLanguageChanged()` + toast 已保存。
 - 「退出登录」二次确认（`@string/logout_confirm_title/message/action`）→ `Api.get().logout()` → 跳 `LoginActivity`（NEW_TASK|CLEAR_TASK）。
 - 所有 `Task.run` 回调判 `isFinishing()`；颜色全部走 `@color`。
 

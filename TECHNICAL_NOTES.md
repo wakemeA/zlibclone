@@ -163,18 +163,31 @@ B（初始 HTML 结构化书目）→ ✅ 可行，分类树与书目都在初�
 
 ## 构建
 
-要求：Linux + JDK 17 + Android SDK（`platforms/android-33`、`build-tools/33.0.2` 里的 `d8.jar`）。
-本项目**不用 Gradle**，直接 aapt2 → javac → d8 → zipalign → apksigner：
+要求：JDK 8+ / JDK 17 + Android SDK（`platforms/android-33`、`build-tools/33.0.2`）。
+本项目**不用 Gradle**，直接 `aapt2` → `javac` → `d8` → `zip`/`ZipArchive`（`classes.dex` 非压缩写入）→ `zipalign` → `apksigner`：
 
 ```bash
+# Linux / WSL2
 export ANDROID_HOME=/opt/android-sdk
 bash tools/build.sh
 # 产物：build/ZLibClone.apk（首次构建自动生成自签名证书 tools/zlibclone.jks，口令 zlibclone）
 ```
 
+```powershell
+# 原生 Windows PowerShell（无需 WSL）
+powershell -ExecutionPolicy Bypass -File tools\build.ps1
+# 可通过参数覆盖 SDK / Build-Tools：.\tools\build.ps1 -AndroidHome "C:\Android\Sdk" -BuildToolsVersion "33.0.2"
+```
+
 **arm64 主机注意**：SDK 自带的 `aapt2`/`zipalign` 是 x86_64 二进制，在 arm64 机器上无法执行。
-本工程默认改用发行版原生的 `/usr/bin/aapt2` 与 `/usr/bin/zipalign`（Ubuntu: `apt install aapt zipalign apksigner`），
-`d8`/`apksigner` 用 Java jar 版本，跨架构可用。也可用环境变量覆盖：`AAPT2_BIN`、`ZIPALIGN_BIN`、`APKSIGNER_BIN`。
+Linux `build.sh` 默认改用发行版原生的 `/usr/bin/aapt2` 与 `/usr/bin/zipalign`（Ubuntu: `apt install aapt zipalign apksigner`），
+`d8`/`apksigner` 用 Java jar 版本，跨架构可用。也可用环境变量覆盖：`AAPT2_BIN`、`D8_BIN`、`ZIPALIGN_BIN`、`APKSIGNER_BIN`。
+
+### v1.3.0+ 架构加固与工程闭环记录
+
+- **核心网络与并发**：新增纯 Java `net/CookieStore.java` 统一按域名管理 `Api` 与 `WebCategorySource` 的响应 Cookie（供 `ReaderView` 逐条注入 WebView，修复分号截断丢失 `remix_userkey`）；统一默认站点为 `Hosts.DEFAULT_HOST`（`https://z-lib.gd/`）；`Task` 拆分 4 线程快池 `Task.run(...)` 与 2 线程慢池 `Task.runSlow(...)`（隔离网页分类抓取/PoW/详情映射）；`WebCategorySource` 泛化 PoW 混淆变量提取并对回环地址禁用公网 `FALLBACK_BASE` 逃逸；`Category.searchBase` 加 `volatile`。
+- **UI 状态与图片缓存**：`LibraryView.retryWithFailover()` 补齐 `loading` 防重入、`requestToken` 与 `isFinishing()/isDestroyed()` 守卫，搜索快照收敛为不可变 `RankSnapshot`；`MainActivity` 新增 `notifyServerChanged()`/`notifyLanguageChanged()` 跨 Tab 失效广播及 `saveState`/`restoreState` 配置变更恢复；`ImageLoader` 增加 `inSampleSize` 采样解码、`cacheDir/covers/` 磁盘 LRU 缓存与命名守护线程池；`CategoryRowAdapter` 补齐静态 `ViewHolder`；主/次按钮背景补齐禁用态。
+- **联调、测试与构建**：`mock/mock_server.py` 升级覆盖 `/eapi/info/domains`、`/categories`、`/category/*` SSR HTML、书籍 `isbn`/`terms_hash` 与标准库生成的合法 PNG 封面；`tools/test_batch1.py` 改用括号深度计数方法提取器并补充 `LibraryView.retryWithFailover` 回归；`tools/build.sh` 改为 `zip -q -0 -j` 非压缩写入 DEX，并新增原生 Windows `tools/build.ps1`。
 
 ### v1.2.1 构建与验证记录（分类 UI/UX 改造）
 
@@ -255,7 +268,7 @@ bash tools/build.sh
 
 ### 首屏与稳定性说明
 
-- 启动页对内置域名串行探活，单个 4s、**总预算 30s**；超时进入失败页，可重试或手填服务器地址（如 `http://127.0.0.1:8765/` 走 Mock）。
+- 启动页并行探活（v1.3.0）：同时探测上次地址、官方域名缓存与内置域名，单个 `/eapi/info/ok` 超时 4s、书库级校验超时 8s，**总预算 15s**；并行择优后再做一次 `/eapi/book/most-popular` 书库级校验，全部失败时回落到仅探活通过的地址。超时进入失败页，可重试或手填服务器地址（如 `http://127.0.0.1:8765/` 走 Mock）。
 - `ReaderView` 在 Activity `onDestroy` 时会 `destroy()` 内嵌 WebView，避免旋转/反复进出阅读页泄漏内存。
 - 未内置 Tor（见下节差异表）：`.onion` 地址无法解析；如需匿名访问请用系统级 VPN/Orbot 全局代理。
 
@@ -287,23 +300,31 @@ Mock 服务端会把客户端发来的 Authorization / remix 头 / Cookie / 版�
 app/src/main/
 ├── AndroidManifest.xml
 ├── java/com/zlib/clone/
-│   ├── App.java                  Application（Prefs 初始化）
+│   ├── App.java                  Application（Prefs 初始化与崩溃记录）
 │   ├── net/Api.java              全部 /eapi 接口 + 请求头 + JSON 解析
 │   ├── net/ApiException.java
-│   ├── net/WebCategorySource.java 网页分类目录/书单/语言筛选/分页 + 反爬挑战解算（纯 Java）
-│   ├── net/BookMapper.java       网页书目 → /eapi 详情（ID 全等 + terms_hash 校验）
+│   ├── net/CookieStore.java      域名隔离线程安全 Cookie 存储（纯 Java，Api/WebCategorySource 共用）
+│   ├── net/Hosts.java            内置 11 域名（DEFAULT_HOST）、并行探活与动态域名刷新（纯 Java）
+│   ├── net/WebCategorySource.java 网页分类目录/书单/语言筛选/分页 + 泛化反爬 PoW 解算（纯 Java）
+│   ├── net/BookMapper.java       网页书目 → /eapi 详情（ID 全等 + terms_hash 校验，纯 Java）
 │   ├── model/{Book,User,Format,DownloadInfo,Page}.java
-│   ├── model/Category.java       分类节点（来源 ID / 父级 / 中文名 / 来源链接）
+│   ├── model/Category.java       分类节点（来源 ID / 父级 / 中文名 / 来源链接 / volatile searchBase）
 │   ├── model/CategoryPage.java   分类书单分页结果
-│   ├── data/{Prefs,Task}.java    存储与线程工具
-│   ├── data/CategoryNames.java   分类中文展示名映射
-│   └── ui/                       Activity / View / Adapter / 图片加载（含 CategoryView 分类界面）
+│   ├── data/{Prefs,Task}.java    偏好存储（含动态域名缓存）与快/慢双线程池
+│   ├── data/Categories.java      分类语言筛选常量（纯 Java）
+│   ├── data/CategoryNames.java   分类与语言中文展示名映射（纯 Java）
+│   └── ui/                       Activity / View / Adapter / ImageLoader（含 CategoryView 分类界面）
 └── res/                          布局、文案、主题、图标
-tools/build.sh                    构建脚本
-tools/zlibclone.jks               构建时生成的签名证书（口令 zlibclone）
-mock/mock_server.py               Mock /eapi 服务端
+tools/build.sh                    Linux / WSL 构建脚本（非压缩 DEX + zipalign + apksigner）
+tools/build.ps1                   原生 Windows PowerShell 构建脚本
+tools/test_batch1.py              离线 UI 状态机与资源 XML 回归测试
+tools/test_probe.py               并行探活、深度优先与回落时序回归测试
+tools/webtest/                    网页分类解析纯 JVM 调试工具
+tools/zlibclone.jks               构建时生成的本地开发签名证书（口令 zlibclone）
+mock/mock_server.py               本地 Mock 服务端（/eapi + /eapi/info/domains + 网页分类 SSR + PNG 封面）
 SPEC.md                           项目接口契约（CORE 与 UI 的约定）
-分类UI设计逻辑说明.md             分类 UI 逻辑/状态机/交互矩阵/待 review 问题（自包含）
+DESIGN_UI.md                      UI 设计系统与页面 ID 契约
+分类UI设计逻辑说明.md             分类 UI 逻辑/状态机/交互矩阵/改造状态（自包含）
 ```
 
 ## 与官方客户端的差异（有意为之）
@@ -313,6 +334,7 @@ SPEC.md                           项目接口契约（CORE 与 UI 的约定）
 | Tor | 内置 tor-android + onion 兜底 | **未内置 Tor**（体积/复杂度原因）。需要匿名访问时请用系统级 Tor/VPN（Orbot + 全局代理） |
 | 技术栈 | Kotlin + AndroidX + Room + Dagger + RxJava2 | 纯 Java + framework（APK 约 100 KB） |
 | 域名切换 | 反射改 Retrofit 私有 baseUrl | 每请求按当前 base 拼绝对 URL |
+| 服务器探测 | Splash 串行竞速，只校验 `/eapi/info/ok` | 并行探活 + 书库级校验 + 官方域名缓存（v1.3.0） |
 | 下载 | 系统 DownloadManager（不走 Tor） | 同左（改进留作后续：OkHttp 流式下载） |
 | 扫码登录 | CameraX + ML Kit + AES token | **未实现**（可后续加：AES/CBC 零 IV + key `gvcypitjpsvdlmen`，格式 `token;domain...`） |
 | 自更新 | `eapi/info/android-app` | 未实现（自行发版） |
@@ -332,6 +354,8 @@ SPEC.md                           项目接口契约（CORE 与 UI 的约定）
 - 网页详情页有 513 DiamWall 浏览器验证：App 内不做隐藏 WebView 自动化；无法可靠映射到原生详情的书，
   使用系统浏览器打开网页详情。
 - 分类界面（含浏览器回退）未做真机运行验证（本环境无 Android 运行时/模拟器）。
+- 书库级校验依赖 `/eapi/book/most-popular` 匿名可用；若某镜像要求登录才返回书单，会回落到仅探活通过的地址，
+  仍可能出现「选中但书库被反爬挑战」，此时点重试会自动换站。
 
 ## 合规声明
 

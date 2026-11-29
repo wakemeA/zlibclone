@@ -1,21 +1,28 @@
 package com.zlib.clone.ui;
 
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.os.Build;
+import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.View;
+import android.view.animation.LinearInterpolator;
 import android.widget.Toast;
 
+import com.zlib.clone.R;
 import com.zlib.clone.data.Prefs;
 import com.zlib.clone.net.ApiException;
 
 /**
- * UI 层公共工具：初始化、dp、Toast、异常文案、显隐、401 处理、确认弹窗。
- * 改版后颜色统一走 @color 资源（paper / ink / ink_secondary / primary / danger …），
- * 这里不再提供硬编码色值常量。
+ * UI 层公共工具：初始化、主题包装、dp、取色、Toast、异常文案、显隐、动效、401 处理、确认弹窗。
+ * 颜色统一走 @color 资源（paper / ink / ink_secondary / primary / danger …），
+ * 不提供硬编码色值常量。
  */
 public final class Ui {
 
@@ -32,6 +39,119 @@ public final class Ui {
         } catch (Throwable ignored) {
             // CORE 已在 Application 中初始化过；这里失败不阻塞 UI。
         }
+    }
+
+    /**
+     * 按用户设置的外观主题包装 Activity 基础上下文（纯 Framework API，无 AndroidX）。
+     * 在各 Activity.attachBaseContext(Context) 中调用即可驱动 values / values-night 资源切换。
+     */
+    public static Context wrapThemeContext(Context base) {
+        if (base == null) {
+            return null;
+        }
+        try {
+            Prefs.init(base);
+            int mode = Prefs.themeMode();
+            if (mode == Prefs.THEME_SYSTEM) {
+                return base;
+            }
+            Configuration config = new Configuration(base.getResources().getConfiguration());
+            int nightFlag = (mode == Prefs.THEME_DARK)
+                    ? Configuration.UI_MODE_NIGHT_YES
+                    : Configuration.UI_MODE_NIGHT_NO;
+            config.uiMode = (config.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | nightFlag;
+            return base.createConfigurationContext(config);
+        } catch (Throwable ignored) {
+            return base;
+        }
+    }
+
+    /** 按当前 Context 配置（含浅/深色主题）解析颜色资源。 */
+    @SuppressWarnings("deprecation")
+    public static int color(Context context, int colorRes) {
+        if (context == null) {
+            return 0;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return context.getColor(colorRes);
+        }
+        return context.getResources().getColor(colorRes);
+    }
+
+    /** 检查系统无障碍是否关闭了动画（ANIMATOR_DURATION_SCALE == 0 时尊重减弱动态）。 */
+    public static boolean isAnimationsEnabled(Context context) {
+        if (context == null) {
+            return true;
+        }
+        try {
+            float scale = Settings.Global.getFloat(
+                    context.getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1.0f);
+            return scale > 0.0f;
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    /**
+     * 骨架屏轻量呼吸脉动（alpha 1.0 ↔ 0.45）：
+     * 仅使用原生 ObjectAnimator，尊重系统减弱动态设置，隐藏或销毁时自动释放防泄漏。
+     */
+    public static void setSkeletonPulse(View skeleton, boolean active) {
+        if (skeleton == null) {
+            return;
+        }
+        Object existing = skeleton.getTag(R.id.tag_skeleton_animator);
+        if (!active) {
+            if (existing instanceof ObjectAnimator) {
+                ((ObjectAnimator) existing).cancel();
+            }
+            skeleton.setTag(R.id.tag_skeleton_animator, null);
+            skeleton.setAlpha(1.0f);
+            return;
+        }
+        if (!isAnimationsEnabled(skeleton.getContext())) {
+            skeleton.setAlpha(1.0f);
+            return;
+        }
+        if (existing instanceof ObjectAnimator && ((ObjectAnimator) existing).isRunning()) {
+            return;
+        }
+        ObjectAnimator animator = ObjectAnimator.ofFloat(skeleton, View.ALPHA, 1.0f, 0.45f);
+        animator.setDuration(900L);
+        animator.setRepeatCount(ValueAnimator.INFINITE);
+        animator.setRepeatMode(ValueAnimator.REVERSE);
+        skeleton.setTag(R.id.tag_skeleton_animator, animator);
+        animator.start();
+    }
+
+    /** 标题栏刷新图标旋转反馈。 */
+    public static void setRefreshSpin(View view, boolean spinning) {
+        if (view == null) {
+            return;
+        }
+        Object existing = view.getTag(R.id.tag_refresh_animator);
+        if (!spinning) {
+            if (existing instanceof ObjectAnimator) {
+                ((ObjectAnimator) existing).cancel();
+            }
+            view.setTag(R.id.tag_refresh_animator, null);
+            view.setRotation(0f);
+            return;
+        }
+        if (!isAnimationsEnabled(view.getContext())) {
+            return;
+        }
+        if (existing instanceof ObjectAnimator && ((ObjectAnimator) existing).isRunning()) {
+            return;
+        }
+        ObjectAnimator animator = ObjectAnimator.ofFloat(view, View.ROTATION, 0f, 360f);
+        animator.setDuration(800L);
+        animator.setRepeatCount(ValueAnimator.INFINITE);
+        animator.setInterpolator(new LinearInterpolator());
+        view.setTag(R.id.tag_refresh_animator, animator);
+        animator.start();
     }
 
     public static void toast(Context context, String message) {
@@ -89,7 +209,7 @@ public final class Ui {
         return friendlyNetworkText(message, fallback);
     }
 
-    /** 把 OkHttp/HttpURLConnection 的英文网络异常翻译成用户能理解的中文提示。 */
+    /** 把 HttpURLConnection 的英文网络异常翻译成用户能理解的中文提示。 */
     private static String friendlyNetworkText(String message, String fallback) {
         if (message == null || message.length() == 0) {
             return fallback;
@@ -117,6 +237,9 @@ public final class Ui {
             return;
         }
         view.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible && view.getTag(R.id.tag_skeleton_animator) != null) {
+            setSkeletonPulse(view, false);
+        }
     }
 
     public static int dp(Context context, float value) {
@@ -165,7 +288,7 @@ public final class Ui {
         return true;
     }
 
-    /** 二次确认弹窗（沿用 framework AlertDialog）。 */
+    /** 二次确认弹窗（沿用 framework AlertDialog，自动继承 Theme.ZL.AlertDialog 纸感圆角）。 */
     public static void confirm(Activity activity, String title, String message,
                                String positive, final Runnable onConfirm) {
         if (activity == null || activity.isFinishing()) {
@@ -179,7 +302,7 @@ public final class Ui {
             if (message != null) {
                 builder.setMessage(message);
             }
-            builder.setNegativeButton(activity.getString(com.zlib.clone.R.string.action_cancel), null);
+            builder.setNegativeButton(activity.getString(R.string.action_cancel), null);
             builder.setPositiveButton(positive, new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
