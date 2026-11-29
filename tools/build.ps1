@@ -20,8 +20,8 @@ param(
     [string]$Keystore = "",
     [string]$KeystorePass = "zlibclone",
     [string]$KeyAlias = "zlibclone",
-    [int]$VersionCode = 10,
-    [string]$VersionName = "1.3.0"
+    [int]$VersionCode = 11,
+    [string]$VersionName = "1.4.0"
 )
 
 Set-StrictMode -Version Latest

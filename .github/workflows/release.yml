@@ -1,0 +1,130 @@
+name: Build & Release APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run offline regression tests
+        run: |
+          python3 tools/test_batch1.py
+          python3 tools/test_probe.py
+
+      - name: Ensure Android SDK 33 & Build-Tools 33.0.2
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
+            SDK="/usr/local/lib/android/sdk"
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+
+          SDKMANAGER=""
+          for cand in \
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK/cmdline-tools/bin/sdkmanager" \
+            "$SDK/tools/bin/sdkmanager"; do
+            if [ -x "$cand" ]; then
+              SDKMANAGER="$cand"
+              break
+            fi
+          done
+
+          if [ ! -f "$SDK/platforms/android-33/android.jar" ] || [ ! -d "$SDK/build-tools/33.0.2" ]; then
+            [ -n "$SDKMANAGER" ] || { echo "sdkmanager not found under $SDK"; exit 1; }
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            "$SDKMANAGER" "platforms;android-33" "build-tools;33.0.2"
+          fi
+
+      - name: Restore release keystore (if configured in Secrets)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > tools/zlibclone.jks
+            echo "Restored release keystore from KEYSTORE_BASE64 secret."
+          else
+            echo "KEYSTORE_BASE64 not set; tools/build.sh will generate an ephemeral signing keystore."
+          fi
+
+      - name: Build and sign ZLibClone.apk
+        env:
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          BT="$ANDROID_HOME/build-tools/33.0.2"
+          export AAPT2_BIN="$BT/aapt2"
+          export D8_BIN="$BT/d8"
+          export ZIPALIGN_BIN="$BT/zipalign"
+          export APKSIGNER_BIN="$BT/apksigner"
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            export VERSION_NAME="${GITHUB_REF_NAME#v}"
+          fi
+
+          bash tools/build.sh
+          "$ZIPALIGN_BIN" -c 4 build/ZLibClone.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZLibClone-apk
+          path: build/ZLibClone.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+
+          tag = os.environ["TAG"]
+          ver = tag.lstrip("v")
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          m = re.search(rf"^##\s+{re.escape(ver)}\b.*?(?=^##\s+|\Z)", text, re.M | re.S)
+          if m:
+              body = m.group(0).strip()
+          else:
+              body = f"ZLibClone {tag}\n\n自动构建产物：`ZLibClone.apk`。"
+          pathlib.Path("build/release_notes.md").write_text(body + "\n", encoding="utf-8")
+          PY
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/ZLibClone.apk --clobber
+            gh release edit "$TAG" --title "ZLibClone $TAG" --notes-file build/release_notes.md
+          else
+            gh release create "$TAG" build/ZLibClone.apk \
+              --title "ZLibClone $TAG" \
+              --notes-file build/release_notes.md
+          fi
